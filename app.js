@@ -16,7 +16,7 @@
       studentName: '',
       className: '',
       division: '',
-      college: 'ADYPU',
+      college: '',
       targetPct: 75,
       rawPhotoFile: null,
       photoBlob: null,
@@ -44,7 +44,7 @@
     activeFriendId: null,
     syllabusMode: 'units', // 'units' | 'files' | 'notes'
     syllabusSubId: null,
-    examTab: 'ex_ut',
+    examTab: '',
     routine: [],
     attendance: [],
     academics: [],
@@ -53,14 +53,14 @@
       onboardingComplete: false,
       theme: 'paper',
       studentName: '',
-      className: 'SY AI&DS',
-      division: 'Div C',
-      college: 'ADYPU',
+      className: '',
+      division: '',
+      college: '',
       targetPct: 75,
       labWeightMode: 'hourly',
       hideOptional: false,
-      semesterStart: '2027-01-04',
-      semesterEnd: '2027-04-30',
+      semesterStart: '',
+      semesterEnd: '',
       holidays: [],
       reschedules: [], // [{ id, origDate, slotId, newDate, newStart, newEnd }]
       examSchedules: [], // [{ id, type: 'UT'|'MID'|'END', name, dates: ['YYYY-MM-DD', ...] }]
@@ -137,7 +137,7 @@
   }
 
   function getWeekNum(iso) {
-    const start = E.parseDateISO(state.settings.semesterStart || '2027-01-04');
+    const start = E.parseDateISO(state.settings.semesterStart || state.todayISO);
     const cur = E.parseDateISO(iso);
     const diff = Math.floor((cur - start) / (1000 * 60 * 60 * 24));
     if (diff < 0) return 1;
@@ -157,7 +157,7 @@
   }
 
   /* ================= v3.1.0 helpers (defensive vs engine/scanner contract) ================= */
-  const APP_VERSION = '3.8.0';
+  const APP_VERSION = '3.8.1';
   let deferredInstallPrompt = null;
   let modalHistoryPushed = false;
   let suppressPopClose = false;
@@ -624,14 +624,7 @@
           subjectId: s.subjectId,
           name: s.subjectName || s.subjectId,
           shortCode: s.subjectId.slice(0, 6),
-          units: [1, 2, 3, 4, 5].map((num) => ({
-            num,
-            title: `Unit ${num}`,
-            topics: [
-              { id: `${s.subjectId}_u${num}_t1`, name: `Unit ${num} core concepts`, collegeDone: false, selfDone: false },
-              { id: `${s.subjectId}_u${num}_t2`, name: `Unit ${num} practice & PYQs`, collegeDone: false, selfDone: false }
-            ]
-          }))
+          units: []
         };
         await E.putItem('academics', ac);
         state.academics.push(ac);
@@ -643,15 +636,9 @@
   }
 
   async function ensureDefaultExams() {
-    if (!Array.isArray(state.settings.exams) || !state.settings.exams.length) {
-      const exams = [
-        { id: 'ex_ut', name: 'Unit Test', date: '2027-02-15', units: [1, 2], preset: 'UT' },
-        { id: 'ex_mid', name: 'Mid Term', date: '2027-03-18', units: [3, 4, 5], preset: 'MID' },
-        { id: 'ex_end', name: 'End Term', date: '2027-05-05', units: [1, 2, 3, 4, 5], preset: 'END' }
-      ];
-      state.settings.exams = exams;
-      await E.setSetting('exams', exams);
-      state.examTab = 'ex_ut';
+    // Zero preset exams: exams appear only when user adds/uploads them or imports via QR / classmate link.
+    if (!Array.isArray(state.settings.exams)) {
+      state.settings.exams = [];
     }
   }
 
@@ -1547,7 +1534,7 @@
         const yr = (document.getElementById('obYear') && document.getElementById('obYear').value) || 'SE';
         const cls = document.getElementById('obClass').value.trim() || `${yr} ${dept}`;
         const div = document.getElementById('obDiv').value.trim();
-        const col = document.getElementById('obCollege').value.trim() || 'ADYPU';
+        const col = document.getElementById('obCollege').value.trim();
         if (!name || !cls) {
           toast('Enter your Name and Class/Branch');
           document.getElementById(!name ? 'obName' : 'obClass').focus();
@@ -1571,18 +1558,6 @@
         state.settings.year = yr;
         await E.setSetting('department', dept);
         await E.setSetting('year', yr);
-        // Auto-populate verified ADYPU 2026-27 Academic Calendar dates on onboarding
-        if (/adypu|dy\s*patil/i.test(col) && S.getVerifiedAdypuCalendar) {
-          const cal = S.getVerifiedAdypuCalendar('even');
-          state.settings.semesterStart = cal.semesterStart;
-          state.settings.semesterEnd = cal.semesterEnd;
-          state.settings.holidays = [...cal.holidays];
-          state.settings.examSchedules = [...cal.examSchedules];
-          await E.setSetting('semesterStart', cal.semesterStart);
-          await E.setSetting('semesterEnd', cal.semesterEnd);
-          await E.setSetting('holidays', cal.holidays);
-          await E.setSetting('examSchedules', cal.examSchedules);
-        }
         state.onboardingStep = 2;
         renderOnboarding();
       };
@@ -1619,9 +1594,6 @@
           ${d.photoPreviewUrl ? `
             <button class="sketch-btn sketch-btn-dark btn-block" id="obScanFinishBtn" type="button">
               Scan Photo &amp; Continue →
-            </button>
-            <button class="sketch-btn btn-block" id="obSavePhotoOnlyBtn" type="button">
-              Skip Scan • Continue with Sample →
             </button>
           ` : ''}
 
@@ -1699,16 +1671,8 @@
         };
       }
 
-      const skipPhotoBtn = document.getElementById('obSavePhotoOnlyBtn');
-      if (skipPhotoBtn) {
-        skipPhotoBtn.onclick = () => finishOnboardingWithPreset('aids', false);
-      }
-
       document.getElementById('obScanQrBtn').onclick = () => openQrScannerModal(true);
-      document.getElementById('obManualBtn').onclick = () => openOcrEditorModal([
-        { slotId: `m_${Date.now()}_1`, day: 'Mon', start: '09:30', end: '10:30', subjectId: 'SUB1', subjectName: 'Subject 1', room: 'Room 101', faculty: '', type: 'theory' },
-        { slotId: `m_${Date.now()}_2`, day: 'Mon', start: '10:30', end: '11:30', subjectId: 'SUB2', subjectName: 'Subject 2', room: 'Room 101', faculty: '', type: 'theory' }
-      ], true);
+      document.getElementById('obManualBtn').onclick = () => openOcrEditorModal([], true);
       return;
     }
 
@@ -4734,7 +4698,7 @@
 
   function openOcrEditorModal(slots, isOnboarding = false, meta = {}) {
     let working = (slots && slots.length ? slots : [
-      { slotId: `o_${Date.now()}_0`, day: 'Mon', start: '09:30', end: '10:30', subjectId: 'OS', subjectName: 'OS', room: 'ULC 7-13', faculty: '', type: 'theory' }
+      { slotId: `o_${Date.now()}_0`, day: 'Mon', start: '09:30', end: '10:30', subjectId: '', subjectName: '', room: '', faculty: '', type: 'theory' }
     ]).map((x) => Object.assign({}, x));
 
     const photoRec = state.files.find((f) => f.fileId === 'timetable_photo');
@@ -4952,10 +4916,7 @@
       <button class="sketch-btn btn-block" id="impQrScanBtn" type="button">${SVG.qr} Scan Any bnkbud QR Code</button>
       <button class="sketch-btn btn-block" id="impQrShowBtn" type="button">${SVG.qr} Individual QR Codes (All)</button>
       <div class="divider-dash"></div>
-      <div class="form-row">
-        <button class="sketch-btn sketch-btn-sm" id="impPresetAids" type="button">SY AI&amp;DS Preset</button>
-        <button class="sketch-btn sketch-btn-sm" id="impPresetEce" type="button">B.Tech ECE Preset</button>
-      </div>
+      <button class="sketch-btn sketch-btn-sm btn-block" id="impManualBtn" type="button">+ Add Classes Manually</button>
     `);
     document.getElementById('mClose').onclick = closeModal;
     let selectedMode = curMode;
@@ -5031,24 +4992,8 @@
     };
     document.getElementById('impQrScanBtn').onclick = () => openQrScannerModal(false);
     document.getElementById('impQrShowBtn').onclick = () => openQrHubModal('profile');
-    document.getElementById('impPresetAids').onclick = async () => {
-      if (hasExistingData() && !confirm('Load SY AI&DS preset? This replaces your timetable and may clear attendance.')) return;
-      await E.loadPreset('aids', false);
-      await saveProfileSettings();
-      await loadAllData();
-      closeModal();
-      render();
-      toast('Loaded SY AI&DS preset');
-    };
-    document.getElementById('impPresetEce').onclick = async () => {
-      if (hasExistingData() && !confirm('Load B.Tech ECE preset? This replaces your timetable and may clear attendance.')) return;
-      await E.loadPreset('ece', false);
-      await saveProfileSettings();
-      await loadAllData();
-      closeModal();
-      render();
-      toast('Loaded B.Tech ECE preset');
-    };
+    const impManualBtn = document.getElementById('impManualBtn');
+    if (impManualBtn) impManualBtn.onclick = () => openOcrEditorModal([], false);
   }
 
   function renderQrInto(el, payload, size = 140) {
@@ -6452,9 +6397,8 @@
         <div class="sub-caption">Upload your Academic Calendar (Photo or PDF) to auto-sync holidays and semester dates.</div>
         <div class="form-row">
           <button class="sketch-btn sketch-btn-dark" id="acUploadFileBtn" type="button" style="font-size:13px">${SVG.upload} Upload Photo / PDF</button>
-          ${savedCal ? `<button class="sketch-btn" id="acViewFileBtn" type="button" style="font-size:13px">Open Saved Cal</button>` : `<button class="sketch-btn" id="acLoadAdypuBtn" type="button" style="font-size:12px">ADYPU 2026-27</button>`}
+          ${savedCal ? `<button class="sketch-btn" id="acViewFileBtn" type="button" style="font-size:13px">Open Saved Cal</button>` : ''}
         </div>
-        ${savedCal ? `<button class="sketch-btn sketch-btn-sm btn-block" id="acLoadAdypuBtn" type="button">Load Verified ADYPU 2026-27 Calendar</button>` : ''}
         ${savedCal ? `<div class="sub-caption" style="text-align:center">Saved offline: ${esc(savedCal.name)}</div>` : ''}
         ${statusText ? `<div class="sub-caption" style="text-align:center;font-weight:700">${esc(statusText)}</div>` : ''}
         <div class="divider-dash"></div>
@@ -6558,19 +6502,7 @@
         inp.click();
       };
 
-      const loadAdypuBtn = document.getElementById('acLoadAdypuBtn');
-      if (loadAdypuBtn && S.getVerifiedAdypuCalendar) {
-        loadAdypuBtn.onclick = () => {
-          const cal = S.getVerifiedAdypuCalendar('even');
-          semStart = cal.semesterStart;
-          semEnd = cal.semesterEnd;
-          holidays = [...cal.holidays];
-          const kept = parsedExamSchedules.filter((x) => !/^cal_(prac|end)_/.test(x.id || ''));
-          parsedExamSchedules = [...kept, ...cal.examSchedules];
-          statusText = 'Verified ADYPU 2026-27 Even Term loaded ✓ Tap Save below.';
-          draw();
-        };
-      }
+
       document.getElementById('acSaveAllBtn').onclick = async () => {
         semStart = document.getElementById('acSemStart').value || semStart;
         semEnd = document.getElementById('acSemEnd').value || semEnd;
