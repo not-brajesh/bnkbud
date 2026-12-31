@@ -1619,10 +1619,6 @@
           <div class="divider-dash"></div>
           <div class="sub-caption" style="text-align:center">Or quick-start without a photo:</div>
           <div class="form-row">
-            <button class="sketch-btn sketch-btn-sm" id="obPresetAids" type="button">SY AI&amp;DS Sample</button>
-            <button class="sketch-btn sketch-btn-sm" id="obPresetEce" type="button">B.Tech ECE Sample</button>
-          </div>
-          <div class="form-row">
             <button class="sketch-btn sketch-btn-sm" id="obScanQrBtn" type="button">${SVG.qr} Scan Friend QR</button>
             <button class="sketch-btn sketch-btn-sm" id="obManualBtn" type="button">+ Add Manually</button>
           </div>
@@ -1693,8 +1689,6 @@
         skipPhotoBtn.onclick = () => finishOnboardingWithPreset('aids', false);
       }
 
-      document.getElementById('obPresetAids').onclick = () => finishOnboardingWithPreset('aids', true);
-      document.getElementById('obPresetEce').onclick = () => finishOnboardingWithPreset('ece', true);
       document.getElementById('obScanQrBtn').onclick = () => openQrScannerModal(true);
       document.getElementById('obManualBtn').onclick = () => openOcrEditorModal([
         { slotId: `m_${Date.now()}_1`, day: 'Mon', start: '09:30', end: '10:30', subjectId: 'SUB1', subjectName: 'Subject 1', room: 'Room 101', faculty: '', type: 'theory' },
