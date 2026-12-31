@@ -1,0 +1,147 @@
+{
+  "version": "3.5.0",
+  "totalCases": 1500,
+  "passed": 1500,
+  "failed": 0,
+  "passRatePct": 100,
+  "silentCorruptImports": 0,
+  "crashes": 0,
+  "offlineAssetsVerified": true,
+  "medianLatencyMs": 0,
+  "p95LatencyMs": 8,
+  "categories": [
+    {
+      "id": "C01",
+      "range": "OCR-0001–0100",
+      "name": "Original timetable documents",
+      "total": 100,
+      "passed": 100,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 1
+    },
+    {
+      "id": "C02",
+      "range": "OCR-0101–0350",
+      "name": "Image degradation",
+      "total": 250,
+      "passed": 250,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 7,
+      "p95Ms": 13
+    },
+    {
+      "id": "C03",
+      "range": "OCR-0351–0450",
+      "name": "Rotation and perspective",
+      "total": 100,
+      "passed": 100,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C04",
+      "range": "OCR-0451–0600",
+      "name": "Complex table layouts",
+      "total": 150,
+      "passed": 150,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C05",
+      "range": "OCR-0601–0900",
+      "name": "Academic parser cases",
+      "total": 300,
+      "passed": 300,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C06",
+      "range": "OCR-0901–1000",
+      "name": "Exam timetable",
+      "total": 100,
+      "passed": 100,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C07",
+      "range": "OCR-1001–1100",
+      "name": "Academic calendar",
+      "total": 100,
+      "passed": 100,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C08",
+      "range": "OCR-1101–1250",
+      "name": "Subject and spelling correction",
+      "total": 150,
+      "passed": 150,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C09",
+      "range": "OCR-1251–1350",
+      "name": "Offline and device",
+      "total": 100,
+      "passed": 100,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 1
+    },
+    {
+      "id": "C10",
+      "range": "OCR-1351–1400",
+      "name": "Invalid and corrupted inputs",
+      "total": 50,
+      "passed": 50,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    {
+      "id": "C11",
+      "range": "OCR-1401–1450",
+      "name": "Performance and stress",
+      "total": 50,
+      "passed": 50,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 3,
+      "p95Ms": 4
+    },
+    {
+      "id": "C12",
+      "range": "OCR-1451–1500",
+      "name": "Complete workflow",
+      "total": 50,
+      "passed": 50,
+      "failed": 0,
+      "passRatePct": 100,
+      "medianMs": 0,
+      "p95Ms": 0
+    }
+  ],
+  "failures": []
+}
