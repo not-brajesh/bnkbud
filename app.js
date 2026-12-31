@@ -18,6 +18,10 @@
       division: '',
       college: '',
       targetPct: 75,
+      labWeightMode: 'hourly',
+      semesterStart: '',
+      semesterEnd: '',
+      customExams: [],
       rawPhotoFile: null,
       photoBlob: null,
       photoPreviewUrl: null,
@@ -157,7 +161,7 @@
   }
 
   /* ================= v3.1.0 helpers (defensive vs engine/scanner contract) ================= */
-  const APP_VERSION = '3.8.1';
+  const APP_VERSION = '3.8.2';
   let deferredInstallPrompt = null;
   let modalHistoryPushed = false;
   let suppressPopClose = false;
@@ -1384,11 +1388,22 @@
     document.getElementById('pfRerunObBtn').onclick = async () => {
       state.settings.onboardingComplete = false;
       state.onboardingStep = 1;
-      state.onboardingDraft.studentName = state.settings.studentName;
-      state.onboardingDraft.className = state.settings.className;
-      state.onboardingDraft.division = state.settings.division;
-      state.onboardingDraft.college = state.settings.college || 'ADYPU';
-      state.onboardingDraft.targetPct = state.settings.targetPct;
+      state.onboardingDraft.studentName = state.settings.studentName || '';
+      state.onboardingDraft.className = state.settings.className || '';
+      state.onboardingDraft.division = state.settings.division || '';
+      state.onboardingDraft.college = state.settings.college || '';
+      state.onboardingDraft.targetPct = state.settings.targetPct || 75;
+      state.onboardingDraft.labWeightMode = state.settings.labWeightMode || 'hourly';
+      state.onboardingDraft.semesterStart = state.settings.semesterStart || '';
+      state.onboardingDraft.semesterEnd = state.settings.semesterEnd || '';
+      state.onboardingDraft.customExams = (state.settings.exams || []).map((ex) => ({
+        id: ex.id,
+        name: ex.name || '',
+        date: ex.date || '',
+        units: Array.isArray(ex.units) ? ex.units : [],
+        unitsStr: Array.isArray(ex.units) ? ex.units.join(',') : '',
+        preset: ex.preset || 'CUSTOM'
+      }));
       await E.setSetting('onboardingComplete', false);
       render();
     };
@@ -1400,7 +1415,7 @@
       state.academics = [];
       state.files = [];
       state.onboardingStep = 1;
-      state.onboardingDraft = { studentName: '', className: '', division: '', college: 'ADYPU', targetPct: 75, photoPreviewUrl: null, rawPhotoFile: null, photoBlob: null };
+      state.onboardingDraft = { studentName: '', className: '', division: '', college: '', targetPct: 75, labWeightMode: 'hourly', semesterStart: '', semesterEnd: '', customExams: [], photoPreviewUrl: null, rawPhotoFile: null, photoBlob: null };
       await loadAllData();
       render();
       toast('App reset complete. Starting fresh setup.');
@@ -1500,13 +1515,60 @@
           })()}
           <div class="form-row">
             <div class="field">
-              <label for="obCollege">College</label>
-              <input class="input" id="obCollege" placeholder="ADYPU" value="${esc(d.college)}" />
+              <label for="obCollege">College / University</label>
+              <input class="input" id="obCollege" placeholder="Your College Name" value="${esc(d.college)}" />
             </div>
             <div class="field">
               <label for="obTarget">Min. Attendance %</label>
               <input class="input num" id="obTarget" type="number" min="50" max="95" value="${esc(d.targetPct)}" />
             </div>
+          </div>
+          <div class="divider-dash"></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <strong style="font-size:13px">College Rules &amp; Exam Pattern</strong>
+              <span class="sub-caption" style="font-size:10.5px">Set yours (optional)</span>
+            </div>
+            <div class="field">
+              <label for="obLabMode">Lab Attendance Weight</label>
+              <select class="select" id="obLabMode">
+                <option value="hourly" ${(d.labWeightMode || 'hourly') === 'hourly' ? 'selected' : ''}>Lab = 2 classes (Hourly)</option>
+                <option value="session" ${d.labWeightMode === 'session' ? 'selected' : ''}>Lab = 1 session</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="obSemStart">Semester Start</label>
+                <input class="input num" id="obSemStart" type="date" value="${esc(d.semesterStart || '')}" />
+              </div>
+              <div class="field">
+                <label for="obSemEnd">Semester End</label>
+                <input class="input num" id="obSemEnd" type="date" value="${esc(d.semesterEnd || '')}" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Your College's Exams (${(d.customExams || []).length})</label>
+              <div class="chip-row chip-row-wrap" style="gap:5px;margin-top:2px">
+                <button class="sketch-btn sketch-btn-sm ob-add-ex" data-ex-name="Unit Test" data-ex-units="1,2" data-ex-type="UT" type="button" style="height:30px;min-height:30px;font-size:11px;padding:0 9px">+ Unit Test</button>
+                <button class="sketch-btn sketch-btn-sm ob-add-ex" data-ex-name="Mid Term" data-ex-units="3,4,5" data-ex-type="MID" type="button" style="height:30px;min-height:30px;font-size:11px;padding:0 9px">+ Mid Term</button>
+                <button class="sketch-btn sketch-btn-sm ob-add-ex" data-ex-name="End Term" data-ex-units="1,2,3,4,5" data-ex-type="END" type="button" style="height:30px;min-height:30px;font-size:11px;padding:0 9px">+ End Term</button>
+                <button class="sketch-btn sketch-btn-sm ob-add-ex" data-ex-name="" data-ex-units="" data-ex-type="CUSTOM" type="button" style="height:30px;min-height:30px;font-size:11px;padding:0 9px">+ Custom</button>
+              </div>
+            </div>
+            ${(d.customExams || []).length ? `
+              <div style="display:flex;flex-direction:column;gap:6px">
+                ${(d.customExams || []).map((ex, idx) => `
+                  <div style="border:1.4px solid var(--ink);border-radius:10px;padding:7px 8px;background:var(--paper);display:flex;flex-direction:column;gap:5px">
+                    <div style="display:grid;grid-template-columns:1.2fr 0.8fr auto;gap:5px;align-items:center">
+                      <input class="input ob-ex-name" data-idx="${idx}" placeholder="Exam name (e.g. IA-1)" value="${esc(ex.name || '')}" style="height:34px;font-size:12.5px" />
+                      <input class="input num ob-ex-units" data-idx="${idx}" placeholder="Units (1,2)" value="${esc(ex.unitsStr != null ? ex.unitsStr : (Array.isArray(ex.units) ? ex.units.join(',') : ''))}" style="height:34px;font-size:12.5px" />
+                      <button class="sketch-btn sketch-btn-sm ob-ex-del" data-idx="${idx}" type="button" aria-label="Remove exam" style="height:34px;min-height:34px;padding:0 9px">×</button>
+                    </div>
+                    <input class="input num ob-ex-date" data-idx="${idx}" type="date" value="${esc(ex.date || '')}" style="height:32px;font-size:12px" />
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<div class="sub-caption" style="font-size:11px">Tap above to add your college's exams &amp; unit ranges, or leave blank and add later.</div>`}
           </div>
           <button class="sketch-btn sketch-btn-dark btn-block" id="obNextBtn" type="button" style="margin-top:4px">
             Next: Add Timetable →
@@ -1520,6 +1582,81 @@
         </div>
       `;
 
+      const parseUnitNums = (str) => {
+        const out = new Set();
+        String(str || '').split(/[,\s]+/).forEach((tok) => {
+          const m = tok.match(/^(\d+)\s*-\s*(\d+)$/);
+          if (m) {
+            const a = Math.min(Number(m[1]), Number(m[2]));
+            const b = Math.max(Number(m[1]), Number(m[2]));
+            for (let k = a; k <= b && k <= 20; k++) if (k >= 1) out.add(k);
+          } else if (/^\d+$/.test(tok)) {
+            const n = Number(tok);
+            if (n >= 1 && n <= 20) out.add(n);
+          }
+        });
+        return Array.from(out).sort((a, b) => a - b);
+      };
+
+      const snapshotStep1Fields = () => {
+        const nEl = document.getElementById('obName');
+        const dpEl = document.getElementById('obDept');
+        const yrEl = document.getElementById('obYear');
+        const clEl = document.getElementById('obClass');
+        const dvEl = document.getElementById('obDiv');
+        const coEl = document.getElementById('obCollege');
+        const tgEl = document.getElementById('obTarget');
+        const lbEl = document.getElementById('obLabMode');
+        const ssEl = document.getElementById('obSemStart');
+        const seEl = document.getElementById('obSemEnd');
+        if (nEl) d.studentName = nEl.value.trim();
+        if (dpEl) d.department = dpEl.value;
+        if (yrEl) d.year = yrEl.value;
+        if (clEl) d.className = clEl.value.trim();
+        if (dvEl) d.division = dvEl.value.trim();
+        if (coEl) d.college = coEl.value.trim();
+        if (tgEl && tgEl.value !== '') d.targetPct = Number(tgEl.value) || 75;
+        if (lbEl) d.labWeightMode = lbEl.value || 'hourly';
+        if (ssEl) d.semesterStart = ssEl.value || '';
+        if (seEl) d.semesterEnd = seEl.value || '';
+        if (!Array.isArray(d.customExams)) d.customExams = [];
+        document.querySelectorAll('.ob-ex-name').forEach((el) => {
+          const i = Number(el.dataset.idx);
+          if (d.customExams[i]) d.customExams[i].name = el.value;
+        });
+        document.querySelectorAll('.ob-ex-units').forEach((el) => {
+          const i = Number(el.dataset.idx);
+          if (d.customExams[i]) d.customExams[i].unitsStr = el.value;
+        });
+        document.querySelectorAll('.ob-ex-date').forEach((el) => {
+          const i = Number(el.dataset.idx);
+          if (d.customExams[i]) d.customExams[i].date = el.value || '';
+        });
+      };
+
+      document.querySelectorAll('.ob-add-ex').forEach((btn) => {
+        btn.onclick = () => {
+          snapshotStep1Fields();
+          if (!Array.isArray(d.customExams)) d.customExams = [];
+          d.customExams.push({
+            id: `ex_${Date.now()}_${d.customExams.length}`,
+            name: btn.dataset.exName || '',
+            unitsStr: btn.dataset.exUnits || '',
+            date: '',
+            preset: btn.dataset.exType || 'CUSTOM'
+          });
+          renderOnboarding();
+        };
+      });
+      document.querySelectorAll('.ob-ex-del').forEach((btn) => {
+        btn.onclick = () => {
+          snapshotStep1Fields();
+          const i = Number(btn.dataset.idx);
+          if (Array.isArray(d.customExams)) d.customExams.splice(i, 1);
+          renderOnboarding();
+        };
+      });
+
       const obDeptEl = document.getElementById('obDept');
       const obYearEl = document.getElementById('obYear');
       const obClassEl = document.getElementById('obClass');
@@ -1529,12 +1666,13 @@
         obYearEl.onchange = syncOb;
       }
       document.getElementById('obNextBtn').onclick = async () => {
-        const name = document.getElementById('obName').value.trim();
-        const dept = (document.getElementById('obDept') && document.getElementById('obDept').value) || 'AIDS';
-        const yr = (document.getElementById('obYear') && document.getElementById('obYear').value) || 'SE';
-        const cls = document.getElementById('obClass').value.trim() || `${yr} ${dept}`;
-        const div = document.getElementById('obDiv').value.trim();
-        const col = document.getElementById('obCollege').value.trim();
+        snapshotStep1Fields();
+        const name = d.studentName;
+        const dept = d.department || 'AIDS';
+        const yr = d.year || 'SE';
+        const cls = d.className || `${yr} ${dept}`;
+        const div = d.division;
+        const col = d.college;
         if (!name || !cls) {
           toast('Enter your Name and Class/Branch');
           document.getElementById(!name ? 'obName' : 'obClass').focus();
@@ -1547,17 +1685,35 @@
         }
         const tgt = targetPctValid(document.getElementById('obTarget'));
         if (tgt === null) return;
-        d.studentName = name;
-        d.department = dept;
-        d.year = yr;
+        if (d.semesterStart && d.semesterEnd && d.semesterEnd < d.semesterStart) {
+          toast('Semester End cannot be before Start');
+          return;
+        }
         d.className = cls;
-        d.division = div;
-        d.college = col;
         d.targetPct = tgt;
+        const cleanExams = (d.customExams || [])
+          .map((ex, idx) => ({
+            id: ex.id || `ex_${Date.now()}_${idx}`,
+            name: String(ex.name || '').trim(),
+            date: ex.date || '',
+            units: parseUnitNums(ex.unitsStr != null ? ex.unitsStr : (Array.isArray(ex.units) ? ex.units.join(',') : '')),
+            preset: ex.preset || 'CUSTOM'
+          }))
+          .filter((ex) => ex.name);
+        d.customExams = cleanExams.map((ex) => Object.assign({}, ex, { unitsStr: ex.units.join(',') }));
         state.settings.department = dept;
         state.settings.year = yr;
+        state.settings.labWeightMode = d.labWeightMode || 'hourly';
+        state.settings.semesterStart = d.semesterStart || '';
+        state.settings.semesterEnd = d.semesterEnd || '';
+        state.settings.exams = cleanExams;
+        if (cleanExams.length) state.examTab = cleanExams[0].id;
         await E.setSetting('department', dept);
         await E.setSetting('year', yr);
+        await E.setSetting('labWeightMode', state.settings.labWeightMode);
+        await E.setSetting('semesterStart', state.settings.semesterStart);
+        await E.setSetting('semesterEnd', state.settings.semesterEnd);
+        await E.setSetting('exams', cleanExams);
         state.onboardingStep = 2;
         renderOnboarding();
       };
@@ -1871,10 +2027,13 @@
   async function saveProfileSettings() {
     const d = state.onboardingDraft;
     state.settings.studentName = d.studentName || state.settings.studentName || 'Student';
-    state.settings.className = d.className || state.settings.className || 'SY AI&DS';
-    state.settings.division = d.division || state.settings.division || 'Div C';
-    state.settings.college = d.college || state.settings.college || 'ADYPU';
+    state.settings.className = d.className || state.settings.className || '';
+    state.settings.division = d.division || state.settings.division || '';
+    state.settings.college = d.college || state.settings.college || '';
     state.settings.targetPct = d.targetPct || state.settings.targetPct || 75;
+    state.settings.labWeightMode = d.labWeightMode || state.settings.labWeightMode || 'hourly';
+    if (d.semesterStart) state.settings.semesterStart = d.semesterStart;
+    if (d.semesterEnd) state.settings.semesterEnd = d.semesterEnd;
     state.settings.onboardingComplete = true;
 
     await E.setSetting('studentName', state.settings.studentName);
@@ -1882,7 +2041,10 @@
     await E.setSetting('division', state.settings.division);
     await E.setSetting('college', state.settings.college);
     await E.setSetting('targetPct', state.settings.targetPct);
-    await E.setSetting('profileName', `${state.settings.className} (${state.settings.division})`);
+    await E.setSetting('labWeightMode', state.settings.labWeightMode);
+    await E.setSetting('semesterStart', state.settings.semesterStart || '');
+    await E.setSetting('semesterEnd', state.settings.semesterEnd || '');
+    await E.setSetting('profileName', `${state.settings.className}${state.settings.division ? ' (' + state.settings.division + ')' : ''}`);
     await E.setSetting('initialized', true);
     await E.setSetting('onboardingComplete', true);
     await E.requestPersistentStorage();
