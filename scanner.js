@@ -454,10 +454,11 @@ window.BnkScanner = (function () {
     const sw = Math.max(1, (x1 - padX) - sx);
     const sh = Math.max(1, (y1 - padY) - sy);
 
-    const scale = Math.min(2.5, Math.max(1, 110 / Math.min(sw, sh)));
+    // v3.9.0: Higher upscale + wider white quiet-zone margin for Tesseract LSTM accuracy
+    const scale = Math.min(3.2, Math.max(1.4, 145 / Math.min(sw, sh)));
     const dw = Math.round(sw * scale);
     const dh = Math.round(sh * scale);
-    const margin = 18;
+    const margin = 24;
 
     const c = document.createElement('canvas');
     c.width = dw + margin * 2;
@@ -468,6 +469,27 @@ window.BnkScanner = (function () {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(srcCanvas, sx, sy, sw, sh, margin, margin, dw, dh);
+    try {
+      const imgData = ctx.getImageData(margin, margin, dw, dh);
+      const d = imgData.data;
+      let lo = 255, hi = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+        if (lum < lo) lo = lum;
+        if (lum > hi) hi = lum;
+      }
+      const span = Math.max(18, hi - lo);
+      if (span < 215) {
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+          let v = ((lum - lo) * 255) / span;
+          v = v < 145 ? Math.max(0, v * 0.82) : v > 205 ? 255 : v;
+          const out = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+          d[i] = d[i + 1] = d[i + 2] = out;
+        }
+        ctx.putImageData(imgData, margin, margin);
+      }
+    } catch (_) {}
     return c;
   }
 
@@ -726,8 +748,9 @@ window.BnkScanner = (function () {
     }
   }
 
-  function canonicalizeSlots(slots) {
+  function canonicalizeSlots(slots, opts) {
     const input = Array.isArray(slots) ? slots : [];
+    const preserveBreaks = Boolean(opts && opts.preserveBreaks);
     // Pass 1: canonical identity + display-variant frequency voting
     const prepared = [];
     const votes = new Map(); // key -> Map(display -> {count, first})
@@ -739,7 +762,13 @@ window.BnkScanner = (function () {
       if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(raw.start).trim()) || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(raw.end).trim())) return;
       if (toMinsSafe(raw.end) <= toMinsSafe(raw.start)) return;
       const rawId = String(raw.subjectId || raw.subjectName || '').trim();
-      if (!rawId || isBreakSubject(rawId) || isBreakSubject(raw.subjectName)) return;
+      const isBrk = raw.type === 'break' || isBreakSubject(rawId) || isBreakSubject(raw.subjectName);
+      if (isBrk) {
+        if (!preserveBreaks) return;
+        prepared.push({ raw, isBreak: true, idx });
+        return;
+      }
+      if (!rawId) return;
       if (IGNORE_CELL_REGEX.test(rawId)) return;
       const canon = canonicalSubject(rawId);
       if (!canon.display || isBreakSubject(canon.display)) return;
@@ -766,7 +795,24 @@ window.BnkScanner = (function () {
     }
     // Pass 2: build canonical slots, reclassify type, dedupe exact slots
     const byExact = new Map();
-    for (const { raw, canon, idx } of prepared) {
+    for (const item of prepared) {
+      const { raw, canon, idx } = item;
+      if (item.isBreak) {
+        const brkSlot = {
+          slotId: raw.slotId || `ocr_${raw.day}_${String(raw.start).replace(':', '')}_lunch_${idx}`,
+          day: raw.day,
+          start: raw.start,
+          end: raw.end,
+          subjectId: 'LUNCH',
+          subjectName: 'Lunch Break',
+          room: '',
+          faculty: '',
+          type: 'break'
+        };
+        const exactKey = `${brkSlot.day}|${brkSlot.start}|${brkSlot.end}|__BREAK__`;
+        if (!byExact.has(exactKey)) byExact.set(exactKey, brkSlot);
+        continue;
+      }
       const display = winner.get(canon.key) || canon.display;
       const nameText = `${raw.subjectId || ''} ${raw.subjectName || ''}`;
       const labMarker = canon.lab || LAB_REGEX.test(nameText);
@@ -796,8 +842,7 @@ window.BnkScanner = (function () {
         if (prev.type !== 'optional' && prev._origType === 'optional') delete prev._origType;
       }
     }
-    // Pass 3: sort + merge consecutive same canonical subject on same day.
-    // Duration alone never promotes to lab (removed pure-duration rule).
+    // Pass 3: sort + merge consecutive same canonical subject on same day (never merge breaks).
     const dayOrder = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
     const sorted = Array.from(byExact.values()).sort((a, b) => {
       const d = (dayOrder[a.day] ?? 9) - (dayOrder[b.day] ?? 9);
@@ -806,7 +851,7 @@ window.BnkScanner = (function () {
     const out = [];
     for (const s of sorted) {
       const prev = out[out.length - 1];
-      if (prev && prev.day === s.day && prev.end === s.start &&
+      if (prev && prev.type !== 'break' && s.type !== 'break' && prev.day === s.day && prev.end === s.start &&
           canonicalSubject(prev.subjectId).key === canonicalSubject(s.subjectId).key) {
         prev.end = s.end;
         mergeRoomFaculty(prev, s);
@@ -820,16 +865,33 @@ window.BnkScanner = (function () {
     return out;
   }
 
-  function cleanCellIntoSlot(rawText, day, start, end, idx) {
+  function cleanCellIntoSlot(rawText, day, start, end, idx, opts) {
+    const preserveBreaks = Boolean(opts && opts.preserveBreaks);
     let txt = String(rawText || '')
       .replace(/-\s*\n\s*/g, '-')
       .replace(/\s+/g, ' ')
       .replace(/[|\\_~`]+/g, ' ')
       .trim();
     if (!txt || txt.length < 2) return null;
-    if (IGNORE_CELL_REGEX.test(txt) || isBreakSubject(txt)) return null;
-    if (/\b(lunch\s*break|short\s*break|long\s*break|tea\s*break|recess)\b/i.test(txt) &&
-        txt.replace(/\b(lunch\s*break|short\s*break|long\s*break|tea\s*break|recess)\b/gi, '').trim().length < 2) return null;
+    const isBreakTxt = isBreakSubject(txt) || (
+      /\b(lunch|lunch\s*break|short\s*break|long\s*break|tea\s*break|recess|tiffin)\b/i.test(txt) &&
+      txt.replace(/\b(lunch|lunch\s*break|short\s*break|long\s*break|tea\s*break|recess|tiffin)\b/gi, '').trim().length < 3
+    );
+    if (isBreakTxt) {
+      if (!preserveBreaks) return null;
+      return {
+        slotId: `ocr_${day}_${start.replace(':', '')}_lunch_${idx}`,
+        day,
+        start,
+        end,
+        subjectId: 'LUNCH',
+        subjectName: 'Lunch Break',
+        room: '',
+        faculty: '',
+        type: 'break'
+      };
+    }
+    if (IGNORE_CELL_REGEX.test(txt)) return null;
     if (FOOTER_STOP_REGEX.test(txt)) return null;
 
     txt = txt
@@ -880,12 +942,12 @@ window.BnkScanner = (function () {
     };
   }
 
-  function mergeConsecutiveSlots(slots) {
-    return canonicalizeSlots(slots);
+  function mergeConsecutiveSlots(slots, opts) {
+    return canonicalizeSlots(slots, opts);
   }
 
   /* ---- Step 3: Cell-by-Cell Bordered Grid OCR (Supports BOTH Time×Day & Day×Time Layouts!) ---- */
-  async function runBorderedGridOcr(worker, prep, grid, onProgress) {
+  async function runBorderedGridOcr(worker, prep, grid, onProgress, opts) {
     const { canvas, gray, width: w, height: h } = prep;
     const { rowYs, colXs } = grid;
     const numRows = rowYs.length - 1;
@@ -985,12 +1047,29 @@ window.BnkScanner = (function () {
 
       if (timeRows.length >= 2) {
         const tasks = [];
+        const breakSlots = [];
         for (const c of dayColList) {
           const day = dayCols[c];
           const visited = new Set();
           for (let ti = 0; ti < timeRows.length; ti++) {
             const rowObj = timeRows[ti];
-            if (rowObj.isBreak || visited.has(ti)) continue;
+            if (rowObj.isBreak) {
+              if (opts && opts.preserveBreaks) {
+                breakSlots.push({
+                  slotId: `ocr_${day}_${rowObj.start.replace(':', '')}_lunch_${ti}`,
+                  day,
+                  start: rowObj.start,
+                  end: rowObj.end,
+                  subjectId: 'LUNCH',
+                  subjectName: 'Lunch Break',
+                  room: '',
+                  faculty: '',
+                  type: 'break'
+                });
+              }
+              continue;
+            }
+            if (visited.has(ti)) continue;
 
             let endTi = ti;
             while (endTi + 1 < timeRows.length) {
@@ -1021,12 +1100,13 @@ window.BnkScanner = (function () {
           }
           const txt = await ocrBox(t.x0, t.y0, t.x1, t.y1, '6');
           rawLog.push(`${t.day} ${t.start}-${t.end}: ${txt}`);
-          const slot = cleanCellIntoSlot(txt, t.day, t.start, t.end, i);
+          const slot = cleanCellIntoSlot(txt, t.day, t.start, t.end, i, opts);
           if (slot) slots.push(slot);
         }
+        if (breakSlots.length) slots.push(...breakSlots);
 
-        if (slots.length >= 3) {
-          return { parsedSlots: mergeConsecutiveSlots(slots), rawText: rawLog.join('\n'), method: 'grid' };
+        if (slots.filter((x) => x.type !== 'break').length >= 3) {
+          return { parsedSlots: mergeConsecutiveSlots(slots, opts), rawText: rawLog.join('\n'), method: 'grid' };
         }
       }
     }
@@ -1106,12 +1186,12 @@ window.BnkScanner = (function () {
           }
           const txt = await ocrBox(t.x0, t.y0, t.x1, t.y1, '6');
           rawLog.push(`${t.day} ${t.start}-${t.end}: ${txt}`);
-          const slot = cleanCellIntoSlot(txt, t.day, t.start, t.end, i);
+          const slot = cleanCellIntoSlot(txt, t.day, t.start, t.end, i, opts);
           if (slot) slots.push(slot);
         }
 
-        if (slots.length >= 3) {
-          return { parsedSlots: mergeConsecutiveSlots(slots), rawText: rawLog.join('\n'), method: 'grid' };
+        if (slots.filter((x) => x.type !== 'break').length >= 3) {
+          return { parsedSlots: mergeConsecutiveSlots(slots, opts), rawText: rawLog.join('\n'), method: 'grid' };
         }
       }
     }
@@ -1173,7 +1253,7 @@ window.BnkScanner = (function () {
     return out;
   }
 
-  function parseOcrWordsToSlots(rawWords, imgW, imgH) {
+  function parseOcrWordsToSlots(rawWords, imgW, imgH, opts) {
     const words = (rawWords || [])
       .filter((w) => w && w.bbox && w.text && w.text.trim().length > 0 && (w.confidence === undefined || w.confidence >= 15))
       .map((w) => ({
@@ -1265,13 +1345,13 @@ window.BnkScanner = (function () {
     for (const [key, bWords] of buckets.entries()) {
       const [day, start, end] = key.split('__');
       bWords.sort((a, b) => (Math.abs(a.cy - b.cy) < 14 ? a.x0 - b.x0 : a.y0 - b.y0));
-      const slot = cleanCellIntoSlot(bWords.map((w) => w.text).join(' '), day, start, end, idx++);
+      const slot = cleanCellIntoSlot(bWords.map((w) => w.text).join(' '), day, start, end, idx++, opts);
       if (slot) slots.push(slot);
     }
-    return canonicalizeSlots(slots);
+    return canonicalizeSlots(slots, opts);
   }
 
-  function parseOcrTextToSlots(rawText) {
+  function parseOcrTextToSlots(rawText, opts) {
     const lines = String(rawText || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 3);
     const dayRegex = /\b(Mon|Tue|Wed|Thu|Fri|Sat)(?:day|sday|nesday|rsday|urday)?\b/i;
     let currentDay = 'Mon';
@@ -1290,15 +1370,177 @@ window.BnkScanner = (function () {
           .replace(/(\d{1,2}\s*[:.;,]\s*\d{2}(?:\s*[ap]m)?)\s*(?:[-–—~]|to)+\s*(\d{1,2}\s*[:.;,]\s*\d{2}(?:\s*[ap]m)?)/i, '')
           .replace(/\b\d{1,2}[:.;,]\d{2}(?:\s*[ap]m)?\b/gi, '')
           .trim();
-        const slot = cleanCellIntoSlot(stripped, currentDay, tr.start, tr.end, slots.length);
+        const slot = cleanCellIntoSlot(stripped, currentDay, tr.start, tr.end, slots.length, opts);
         if (slot) slots.push(slot);
       }
     }
-    return canonicalizeSlots(slots);
+    return canonicalizeSlots(slots, opts);
+  }
+
+  /* ---- v3.9.0: Shortlist-Guided Offline Fuzzy Matcher & Timing/Lunch Guide ---- */
+  function levenshtein(a, b) {
+    const s = String(a || '');
+    const t = String(b || '');
+    const m = s.length, n = t.length;
+    if (!m) return n;
+    if (!n) return m;
+    const dp = new Array(n + 1);
+    for (let j = 0; j <= n; j++) dp[j] = j;
+    for (let i = 1; i <= m; i++) {
+      let prev = dp[0];
+      dp[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const tmp = dp[j];
+        dp[j] = s[i - 1] === t[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+        prev = tmp;
+      }
+    }
+    return dp[n];
+  }
+
+  function normalizeFuzzyKey(s) {
+    return String(s || '')
+      .toUpperCase()
+      .replace(/0/g, 'O')
+      .replace(/5/g, 'S')
+      .replace(/[1L]/g, 'I')
+      .replace(/8/g, 'B')
+      .replace(/M/g, 'N')
+      .replace(/V/g, 'U')
+      .replace(/[^A-Z0-9]/g, '');
+  }
+
+  function matchShortlistedSubject(rawText, shortlist) {
+    const list = Array.isArray(shortlist) ? shortlist : [];
+    const rawStr = String(rawText || '').trim();
+    if (!rawStr || !list.length) return { matched: false, entry: null, score: 0 };
+    const rawUpper = rawStr.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+    const rawKey = normalizeFuzzyKey(rawStr);
+    const rawTokens = rawUpper.split(/\s+/).filter(Boolean);
+    let best = { matched: false, entry: null, score: 0 };
+
+    for (const item of list) {
+      const entry = typeof item === 'string'
+        ? { name: item.trim(), type: 'theory', optional: false }
+        : { name: String(item && item.name || '').trim(), type: (item && item.type === 'lab') ? 'lab' : 'theory', optional: Boolean(item && item.optional) };
+      if (!entry.name) continue;
+      const eUpper = entry.name.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+      const eKey = normalizeFuzzyKey(entry.name);
+      if (!eKey) continue;
+
+      let score = 0;
+      if (rawUpper === eUpper) {
+        score = 1.0;
+      } else if (rawKey === eKey) {
+        score = 0.96;
+      } else if (eKey.length >= 2 && (rawKey.includes(eKey) || eKey.includes(rawKey))) {
+        const ratio = Math.min(rawKey.length, eKey.length) / Math.max(rawKey.length, eKey.length);
+        score = 0.80 + ratio * 0.14;
+      } else {
+        const maxLen = Math.max(rawKey.length, eKey.length);
+        const fullSim = maxLen ? 1 - (levenshtein(rawKey, eKey) / maxLen) : 0;
+        let tokBest = 0;
+        for (const tok of rawTokens) {
+          const tk = normalizeFuzzyKey(tok);
+          if (tk.length < 2) continue;
+          const ml = Math.max(tk.length, eKey.length);
+          const sim = 1 - (levenshtein(tk, eKey) / ml);
+          if (sim > tokBest) tokBest = sim;
+        }
+        score = Math.max(fullSim, tokBest * 0.95);
+      }
+
+      if (score > best.score) {
+        best = { matched: score >= 0.62, entry, score };
+      }
+    }
+    return best.matched ? best : { matched: false, entry: null, score: best.score };
+  }
+
+  function applyGuideToSlots(slots, guideOpts) {
+    const opts = guideOpts || {};
+    const shortlist = Array.isArray(opts.shortlist) ? opts.shortlist.filter((x) => x && (typeof x === 'string' ? x.trim() : String(x.name || '').trim())) : [];
+    const cStart = opts.collegeStart && /^([01]?\d|2[0-3]):[0-5]\d$/.test(opts.collegeStart) ? toMinsSafe(opts.collegeStart) : null;
+    const cEnd = opts.collegeEnd && /^([01]?\d|2[0-3]):[0-5]\d$/.test(opts.collegeEnd) ? toMinsSafe(opts.collegeEnd) : null;
+    const hasWindow = cStart !== null && cEnd !== null && cEnd > cStart;
+
+    const out = [];
+    for (const raw of (Array.isArray(slots) ? slots : [])) {
+      if (!raw || !raw.day || !raw.start || !raw.end) continue;
+      const isBrk = raw.type === 'break' || isBreakSubject(raw.subjectId) || isBreakSubject(raw.subjectName);
+      if (isBrk) {
+        out.push(Object.assign({}, raw, { subjectId: 'LUNCH', subjectName: 'Lunch Break', type: 'break' }));
+        continue;
+      }
+      if (hasWindow) {
+        const sM = toMinsSafe(raw.start);
+        const eM = toMinsSafe(raw.end);
+        if (eM < cStart - 30 || sM > cEnd + 30) continue;
+      }
+      const sl = Object.assign({}, raw);
+      if (shortlist.length) {
+        const m1 = matchShortlistedSubject(sl.subjectId, shortlist);
+        const m2 = matchShortlistedSubject(`${sl.subjectId || ''} ${sl.subjectName || ''}`, shortlist);
+        const best = m1.score >= m2.score ? m1 : m2;
+        if (best.matched && best.entry) {
+          sl.subjectId = best.entry.name;
+          sl.subjectName = best.entry.name;
+          if (best.entry.optional) {
+            sl.type = 'optional';
+            sl._origType = best.entry.type === 'lab' ? 'lab' : 'theory';
+          } else if (best.entry.type === 'lab') {
+            sl.type = 'lab';
+            if (sl._origType === 'optional') delete sl._origType;
+          } else if (sl.type !== 'lab') {
+            sl.type = 'theory';
+          }
+        }
+      }
+      out.push(sl);
+    }
+
+    const lStart = opts.lunchStart && /^([01]?\d|2[0-3]):[0-5]\d$/.test(opts.lunchStart) ? opts.lunchStart : '';
+    const lEnd = opts.lunchEnd && /^([01]?\d|2[0-3]):[0-5]\d$/.test(opts.lunchEnd) ? opts.lunchEnd : '';
+    if (lStart && lEnd && toMinsSafe(lEnd) > toMinsSafe(lStart)) {
+      const lsM = toMinsSafe(lStart);
+      const leM = toMinsSafe(lEnd);
+      const activeDays = Array.from(new Set(out.map((s) => s.day)));
+      for (const day of activeDays) {
+        const hasLunch = out.some((s) => s.day === day && s.type === 'break' && toMinsSafe(s.start) < leM && toMinsSafe(s.end) > lsM);
+        if (!hasLunch) {
+          out.push({
+            slotId: `lunch_${day}_${lStart.replace(':', '')}`,
+            day,
+            start: lStart,
+            end: lEnd,
+            subjectId: 'LUNCH',
+            subjectName: 'Lunch Break',
+            room: '',
+            faculty: '',
+            type: 'break'
+          });
+        }
+      }
+    }
+
+    const dayOrder = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+    out.sort((a, b) => {
+      const d = (dayOrder[a.day] ?? 9) - (dayOrder[b.day] ?? 9);
+      return d !== 0 ? d : toMinsSafe(a.start) - toMinsSafe(b.start);
+    });
+    return out;
   }
 
   /* ---- Main Public Entrypoint: Multi-Pass Universal Timetable OCR ---- */
-  async function scanTimetablePhoto(file, onProgress) {
+  async function scanTimetablePhoto(file, onProgress, guideOpts) {
+    const opts = Object.assign({ preserveBreaks: true }, guideOpts || {});
+    const hasGuide = Boolean((opts.shortlist && opts.shortlist.length) || opts.collegeStart || opts.lunchStart);
+    const finalize = (resObj) => {
+      let slots = canonicalizeSlots(resObj.parsedSlots, opts);
+      if (hasGuide) slots = applyGuideToSlots(slots, opts);
+      return Object.assign({}, resObj, { parsedSlots: slots });
+    };
+
     if (onProgress) onProgress('Enhancing table, colors & borders…', 10);
     const prep = await preprocessTimetableImage(file);
 
@@ -1317,10 +1559,9 @@ window.BnkScanner = (function () {
 
         // Pass 1: Bordered Cell-by-Cell Grid OCR (Time×Day & Day×Time)
         if (grid) {
-          const gridResult = await runBorderedGridOcr(worker, prep, grid, onProgress);
-          if (gridResult && gridResult.parsedSlots.length >= 4) {
-            gridResult.parsedSlots = canonicalizeSlots(gridResult.parsedSlots);
-            return gridResult;
+          const gridResult = await runBorderedGridOcr(worker, prep, grid, onProgress, opts);
+          if (gridResult && gridResult.parsedSlots.filter((x) => x.type !== 'break').length >= 4) {
+            return finalize(gridResult);
           }
           if (gridResult && gridResult.parsedSlots.length > best.parsedSlots.length) {
             best = gridResult;
@@ -1333,32 +1574,31 @@ window.BnkScanner = (function () {
         const res1 = await worker.recognize(prep.canvas, {}, { text: true, blocks: true });
         const data1 = (res1 && res1.data) || {};
         const words1 = extractWordsFromTesseract(data1);
-        const slots1 = parseOcrWordsToSlots(words1, prep.width, prep.height);
+        const slots1 = parseOcrWordsToSlots(words1, prep.width, prep.height, opts);
         if (slots1.length > best.parsedSlots.length) {
           best = { rawText: data1.text || '', parsedSlots: slots1, method: 'grid' };
         }
 
         // Pass 3: Soft Grayscale Full-Page Block OCR (catches faint/unusual colored timetables!)
-        if (best.parsedSlots.length < 4) {
+        if (best.parsedSlots.filter((x) => x.type !== 'break').length < 4) {
           if (onProgress) onProgress('Trying soft-contrast deep scan (pass 3)…', 78);
           await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
           const res2 = await worker.recognize(prep.softCanvas, {}, { text: true, blocks: true });
           const data2 = (res2 && res2.data) || {};
           const words2 = extractWordsFromTesseract(data2);
-          const slots2 = parseOcrWordsToSlots(words2, prep.width, prep.height);
+          const slots2 = parseOcrWordsToSlots(words2, prep.width, prep.height, opts);
           if (slots2.length > best.parsedSlots.length) {
             best = { rawText: data2.text || '', parsedSlots: slots2, method: 'grid' };
           }
           // Line-by-line fallback across both passes
-          const lineSlots = parseOcrTextToSlots((data1.text || '') + '\n' + (data2.text || ''));
+          const lineSlots = parseOcrTextToSlots((data1.text || '') + '\n' + (data2.text || ''), opts);
           if (lineSlots.length > best.parsedSlots.length) {
             best = { rawText: data2.text || data1.text || '', parsedSlots: lineSlots, method: 'fallback' };
           }
           if (!best.rawText) best.rawText = data2.text || data1.text || '';
         }
 
-        best.parsedSlots = canonicalizeSlots(best.parsedSlots);
-        return best;
+        return finalize(best);
       } finally {
         await worker.terminate();
       }
@@ -1367,8 +1607,8 @@ window.BnkScanner = (function () {
     const res = await Tesseract.recognize(prep.canvas, 'eng', workerOpts);
     const data = (res && res.data) || {};
     const rawText = data.text || '';
-    const parsedSlots = canonicalizeSlots(parseOcrTextToSlots(rawText));
-    return { rawText, parsedSlots, method: 'fallback' };
+    const parsedSlots = parseOcrTextToSlots(rawText, opts);
+    return finalize({ rawText, parsedSlots, method: 'fallback' });
   }
 
   /* ---- Camera QR Scanner (Native BarcodeDetector + Offline jsQR Dual-Path) ---- */
@@ -3399,6 +3639,10 @@ window.BnkScanner = (function () {
     getLearnedTemplate,
     smartScanDocument,
     parseCollegeNotice,
-    extractNoticeTextFromFile
+    extractNoticeTextFromFile,
+    levenshtein,
+    normalizeFuzzyKey,
+    matchShortlistedSubject,
+    applyGuideToSlots
   };
 })();

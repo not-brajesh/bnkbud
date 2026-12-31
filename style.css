@@ -28,14 +28,14 @@
     #353535 6px
   );
   --font-sketch: "Caveat", "Bradley Hand", "Chalkboard SE", "Marker Felt", cursive;
-  --text-xs: clamp(0.72rem, 0.7rem + 0.15vw, 0.8rem);
-  --text-sm: clamp(0.82rem, 0.8rem + 0.2vw, 0.9rem);
-  --text-base: clamp(0.95rem, 0.92rem + 0.2vw, 1.05rem);
-  --text-lg: clamp(1.1rem, 1.05rem + 0.3vw, 1.25rem);
-  --text-xl: clamp(1.35rem, 1.25rem + 0.5vw, 1.65rem);
+  --text-xs: clamp(0.84rem, 0.82rem + 0.16vw, 0.94rem);
+  --text-sm: clamp(0.96rem, 0.94rem + 0.2vw, 1.06rem);
+  --text-base: clamp(1.1rem, 1.06rem + 0.22vw, 1.22rem);
+  --text-lg: clamp(1.28rem, 1.22rem + 0.3vw, 1.44rem);
+  --text-xl: clamp(1.55rem, 1.45rem + 0.5vw, 1.88rem);
 }
 
-html { font-size: 100%; }
+html { font-size: 118%; }
 
 /* Universal Intelligent Academic Scanner v3.5.0 UI Controls */
 .scan-mode-bar { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
@@ -2409,3 +2409,148 @@ input, textarea, select, pre, code, [contenteditable="true"] {
     max-height: min(800px, 86dvh);
   }
 }
+
+/* =========================================================================
+ * bnkbud v3.9.0 — ~120% Readable Typography Scale + Lunch Break + Shortlist Grid
+ * ========================================================================= */
+html, body {
+  font-size: 18px;
+  line-height: 1.4;
+}
+.screen-title { font-size: 38px; }
+.greeting-title { font-size: 34px; }
+.sub-caption { font-size: 14px; line-height: 1.35; }
+.sketch-pill-bar { font-size: 15px; }
+.seg-btn { font-size: 17px; }
+.seg-btn small { font-size: 11.5px; }
+.sketch-chip { font-size: 16px; }
+.sketch-btn { font-size: 18px; min-height: 46px; }
+.sketch-btn-sm { font-size: 15px; }
+.tl-time { font-size: 13.5px; min-width: 90px; }
+.room-pill { font-size: 12.5px; }
+.field label { font-size: 12.5px; }
+.input, .select { font-size: 16px; height: 44px; }
+.profile-section-title { font-size: 12.5px; }
+.bunk-sub-meta { font-size: 12.5px; }
+.bunk-pill { font-size: 12px; }
+.tt-grid-table { font-size: 12.5px; }
+.tt-grid-table thead th { font-size: 15px; }
+.tt-cell-sub { font-size: 13.5px; }
+.tt-cell-room { font-size: 11.5px; }
+/* Keep 4-col Quick Tiles & 5-tab Bottom Nav crisp and overflow-free on 360px-430px */
+.quick-tile { font-size: 11.5px; }
+.nav-btn { font-size: 10.5px; }
+
+/* Lunch Break rows & grid cells (excluded from attendance math) */
+.tl-item.is-break {
+  background: var(--paper-muted);
+  border: 1.5px dashed var(--ink-soft);
+  opacity: 0.92;
+}
+.tl-item.is-break .tl-dot {
+  background: var(--paper-muted);
+  border-style: dashed;
+}
+.tt-cell-break {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--paper-muted) 0px,
+    var(--paper-muted) 5px,
+    var(--paper-card) 5px,
+    var(--paper-card) 9px
+  );
+  border-style: dashed;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+/* Step 2 Subject Shortlist Chips & Inline Drag-and-Drop / Tap-to-Place Grid */
+.ob-shortlist-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.ob-short-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1.6px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: grab;
+  user-select: none;
+  touch-action: manipulation;
+}
+.ob-short-chip.active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.ob-short-chip.is-lab {
+  border-width: 2px;
+}
+.ob-short-chip.is-opt {
+  border-style: dashed;
+}
+.ob-short-chip.is-break-chip {
+  border-style: dashed;
+  background: var(--paper-muted);
+}
+.ob-short-chip.is-break-chip.active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.ob-chip-tag {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  opacity: 0.85;
+}
+.ob-short-del {
+  border: none;
+  background: rgba(128, 128, 128, 0.24);
+  color: inherit;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 2px;
+}
+.ob-builder-grid .ob-b-cell {
+  min-width: 64px;
+  height: 44px;
+  cursor: pointer;
+  background: var(--paper-card);
+  color: var(--pencil);
+  font-weight: 700;
+  transition: background 0.12s ease;
+}
+.ob-builder-grid .ob-b-cell.filled {
+  color: var(--ink);
+  background: var(--paper);
+}
+.ob-builder-grid .ob-b-cell.is-break {
+  background: var(--paper-muted);
+  color: var(--ink-soft);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+.ob-builder-grid .ob-b-cell.is-drop-over {
+  background: var(--paper-muted);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+

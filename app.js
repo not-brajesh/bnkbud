@@ -23,6 +23,14 @@
       semesterStart: '',
       semesterEnd: '',
       customExams: [],
+      collegeStart: '09:00',
+      collegeEnd: '16:30',
+      slotDurationMins: 60,
+      lunchStart: '12:30',
+      lunchEnd: '13:30',
+      shortlist: [],
+      builderSlots: [],
+      selectedBuilderChip: '',
       rawPhotoFile: null,
       photoBlob: null,
       photoPreviewUrl: null,
@@ -162,7 +170,7 @@
   }
 
   /* ================= v3.1.0 helpers (defensive vs engine/scanner contract) ================= */
-  const APP_VERSION = '3.8.3';
+  const APP_VERSION = '3.9.0';
   let deferredInstallPrompt = null;
   let modalHistoryPushed = false;
   let suppressPopClose = false;
@@ -1416,7 +1424,13 @@
       state.academics = [];
       state.files = [];
       state.onboardingStep = 1;
-      state.onboardingDraft = { studentName: '', className: '', division: '', college: '', targetPct: 75, labWeightMode: 'hourly', semesterStart: '', semesterEnd: '', customExams: [], photoPreviewUrl: null, rawPhotoFile: null, photoBlob: null };
+      state.onboardingDraft = {
+        studentName: '', className: '', division: '', college: '', targetPct: 75,
+        labWeightMode: 'hourly', semesterStart: '', semesterEnd: '', customExams: [],
+        collegeStart: '09:00', collegeEnd: '16:30', slotDurationMins: 60, lunchStart: '12:30', lunchEnd: '13:30',
+        shortlist: [], builderSlots: [], selectedBuilderChip: '',
+        photoPreviewUrl: null, rawPhotoFile: null, photoBlob: null, ocrSlots: null
+      };
       await loadAllData();
       render();
       toast('App reset complete. Starting fresh setup.');
@@ -1722,26 +1736,175 @@
       return;
     }
 
-    // ---- STEP 2: TIMETABLE PHOTO / QUICK-START ----
+    // ---- STEP 2: SUBJECT SHORTLIST + GUIDED OFFLINE OCR / DRAG-DROP GRID ----
     if (step === 2) {
+      if (!d.collegeStart) d.collegeStart = '09:00';
+      if (!d.collegeEnd) d.collegeEnd = '16:30';
+      if (!d.slotDurationMins) d.slotDurationMins = 60;
+      if (typeof d.lunchStart !== 'string') d.lunchStart = '12:30';
+      if (typeof d.lunchEnd !== 'string') d.lunchEnd = '13:30';
+      if (!Array.isArray(d.shortlist)) d.shortlist = [];
+      if (!Array.isArray(d.builderSlots)) d.builderSlots = [];
+      if (typeof d.selectedBuilderChip !== 'string') d.selectedBuilderChip = '';
+
+      const fmtHM = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+      const buildGridRows = () => {
+        const sM = E.toMins(d.collegeStart || '09:00');
+        const eM = E.toMins(d.collegeEnd || '16:30');
+        const dur = Math.max(30, Math.min(120, Number(d.slotDurationMins) || 60));
+        const hasLunch = d.lunchStart && d.lunchEnd && E.toMins(d.lunchEnd) > E.toMins(d.lunchStart);
+        const lS = hasLunch ? E.toMins(d.lunchStart) : -1;
+        const lE = hasLunch ? E.toMins(d.lunchEnd) : -1;
+        const rows = [];
+        if (eM <= sM) return rows;
+        let cur = sM;
+        let guard = 0;
+        let lunchAdded = false;
+        while (cur < eM && guard < 12) {
+          guard++;
+          if (hasLunch && !lunchAdded && cur >= lS) {
+            rows.push({ start: fmtHM(lS), end: fmtHM(lE), isBreak: true });
+            lunchAdded = true;
+            cur = Math.max(cur, lE);
+            continue;
+          }
+          let next = Math.min(eM, cur + dur);
+          if (hasLunch && !lunchAdded && cur < lS && next > lS) {
+            next = lS;
+          }
+          if (next > cur) rows.push({ start: fmtHM(cur), end: fmtHM(next), isBreak: false });
+          cur = next;
+        }
+        return rows;
+      };
+
+      const gridRows = buildGridRows();
+      const gridDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const findBuilt = (day, start, end) => d.builderSlots.find((x) => x.day === day && x.start === start && x.end === end);
+
       const previewHtml = d.photoPreviewUrl
         ? `<img class="upload-preview" src="${d.photoPreviewUrl}" alt="Uploaded Timetable" />
            <div class="sub-caption">Photo saved offline ✓ Tap to change photo</div>`
         : `${SVG.camera}
-           <div style="font-family:var(--font-sketch);font-size:23px;font-weight:700">Tap to Upload Timetable Photo</div>
-           <div class="sub-caption">Take a photo or choose from Gallery</div>`;
+           <div style="font-family:var(--font-sketch);font-size:24px;font-weight:700">Tap to Upload Timetable Photo</div>
+           <div class="sub-caption">100% Offline OCR — guided by your shortlisted subjects &amp; timings</div>`;
+
+      const shortlistChipsHtml = d.shortlist.length
+        ? d.shortlist.map((item, idx) => {
+            const isSel = d.selectedBuilderChip === item.name;
+            const badge = item.type === 'lab' ? 'Lab' : item.optional ? 'Opt' : '';
+            return `
+              <span class="ob-short-chip ${isSel ? 'active' : ''} ${item.type === 'lab' ? 'is-lab' : ''} ${item.optional ? 'is-opt' : ''}" draggable="true" data-chip-name="${esc(item.name)}" data-chip-idx="${idx}">
+                <span>${esc(item.name)}</span>
+                ${badge ? `<small class="ob-chip-tag">${badge}</small>` : ''}
+                <button type="button" class="ob-short-del" data-del-short="${idx}" aria-label="Remove ${esc(item.name)}">×</button>
+              </span>
+            `;
+          }).join('')
+        : `<div class="sub-caption" style="opacity:.8">Add your subjects &amp; labs above — OCR will snap typos directly to this list, or drag/tap them into the grid below.</div>`;
+
+      const lunchChipSelected = d.selectedBuilderChip === '__LUNCH__';
+      const builderTableHtml = gridRows.length ? `
+        <div class="tt-grid-scroll" style="max-height:310px">
+          <table class="tt-grid-table ob-builder-grid">
+            <thead>
+              <tr>
+                <th class="tt-sticky-col">Time</th>
+                ${gridDays.map((day) => `<th>${day}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${gridRows.map((row) => `
+                <tr>
+                  <th class="tt-sticky-col num">${row.start}<br><span style="font-weight:500;opacity:.72">${row.end}</span></th>
+                  ${gridDays.map((day) => {
+                    const placed = findBuilt(day, row.start, row.end);
+                    if (placed && placed.type === 'break') {
+                      return `<td class="ob-b-cell is-break" data-b-day="${day}" data-b-start="${row.start}" data-b-end="${row.end}">LUNCH</td>`;
+                    }
+                    if (placed) {
+                      const tag = placed.type === 'lab' ? 'Lab' : placed.type === 'optional' ? 'Opt' : '';
+                      return `<td class="ob-b-cell filled ${placed.type === 'lab' ? 'tt-cell-lab' : ''}" data-b-day="${day}" data-b-start="${row.start}" data-b-end="${row.end}">
+                        <div class="tt-cell-sub">${esc(placed.subjectId)}</div>
+                        ${tag ? `<span class="tt-cell-tag">${tag}</span>` : ''}
+                      </td>`;
+                    }
+                    if (row.isBreak) {
+                      return `<td class="ob-b-cell is-break" data-b-day="${day}" data-b-start="${row.start}" data-b-end="${row.end}">LUNCH</td>`;
+                    }
+                    return `<td class="ob-b-cell" data-b-day="${day}" data-b-start="${row.start}" data-b-end="${row.end}">+</td>`;
+                  }).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="sub-caption">Set valid College Start &amp; End times above to build your grid.</div>`;
 
       mainView.innerHTML = `
         ${headerHtml}
         <div class="sketch-card dog-ear" style="display:flex;flex-direction:column;gap:12px">
           <div style="display:flex;align-items:center;justify-content:space-between">
             <div>
-              <h2 class="screen-title" style="font-size:26px"><span class="screen-title-underline">Timetable</span> ${SVG.sparks}</h2>
+              <h2 class="screen-title" style="font-size:28px"><span class="screen-title-underline">Timetable</span> ${SVG.sparks}</h2>
               <div class="sub-caption" style="margin-top:4px">${esc(d.studentName)} • ${esc(d.className)} • ${esc(d.division)}</div>
             </div>
-            <span class="safe-stamp" style="font-size:12px">Step 2/4</span>
+            <span class="safe-stamp" style="font-size:13px">Step 2/4</span>
           </div>
 
+          <div class="profile-section-title" style="margin-bottom:0">1. College Timings &amp; Lunch Break</div>
+          <div class="form-row">
+            <div class="field">
+              <label for="obColStart">College Start</label>
+              <input class="input num" id="obColStart" type="time" value="${esc(d.collegeStart)}" />
+            </div>
+            <div class="field">
+              <label for="obColEnd">College End</label>
+              <input class="input num" id="obColEnd" type="time" value="${esc(d.collegeEnd)}" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="obLunchStart">Lunch Start</label>
+              <input class="input num" id="obLunchStart" type="time" value="${esc(d.lunchStart)}" />
+            </div>
+            <div class="field">
+              <label for="obLunchEnd">Lunch End</label>
+              <input class="input num" id="obLunchEnd" type="time" value="${esc(d.lunchEnd)}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="obSlotDur">Class Duration</label>
+            <select class="select" id="obSlotDur">
+              <option value="60" ${Number(d.slotDurationMins) === 60 ? 'selected' : ''}>60 mins (1 hour)</option>
+              <option value="50" ${Number(d.slotDurationMins) === 50 ? 'selected' : ''}>50 mins</option>
+              <option value="45" ${Number(d.slotDurationMins) === 45 ? 'selected' : ''}>45 mins</option>
+            </select>
+          </div>
+
+          <div class="divider-dash"></div>
+          <div class="profile-section-title" style="margin-bottom:0">2. Shortlist Your Subjects &amp; Labs (${d.shortlist.length})</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <input class="input" id="obShortName" type="text" placeholder="Subject or Lab name (e.g. DSA, DBMS Lab, Math)" />
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px">
+              <select class="select" id="obShortKind">
+                <option value="theory">Theory</option>
+                <option value="lab">Lab</option>
+              </select>
+              <select class="select" id="obShortImp">
+                <option value="important">Important</option>
+                <option value="optional">Optional</option>
+              </select>
+              <button class="sketch-btn sketch-btn-dark sketch-btn-sm" id="obShortAddBtn" type="button">+ Add</button>
+            </div>
+          </div>
+          <div class="ob-shortlist-wrap" id="obShortlistWrap">
+            ${shortlistChipsHtml}
+            <span class="ob-short-chip is-break-chip ${lunchChipSelected ? 'active' : ''}" draggable="true" data-chip-name="__LUNCH__">LUNCH</span>
+          </div>
+
+          <div class="divider-dash"></div>
+          <div class="profile-section-title" style="margin-bottom:0">3. Scan Timetable Photo (Offline OCR)</div>
           <div class="upload-dropzone" id="obUploadZone">
             ${previewHtml}
           </div>
@@ -1750,18 +1913,31 @@
 
           ${d.photoPreviewUrl ? `
             <button class="sketch-btn sketch-btn-dark btn-block" id="obScanFinishBtn" type="button">
-              Scan Photo &amp; Continue →
-            </button>
-          ` : ''}
-
-          ${(state.routine || []).length ? `
-            <button class="sketch-btn sketch-btn-dark btn-block" id="obContinueExistingBtn" type="button">
-              Continue with ${state.routine.length} Loaded Classes →
+              Scan Photo${d.shortlist.length ? ' (Guided by ' + d.shortlist.length + ' Subjects)' : ''} &amp; Continue →
             </button>
           ` : ''}
 
           <div class="divider-dash"></div>
-          <div class="sub-caption" style="text-align:center">Or quick-start without a photo:</div>
+          <div class="profile-section-title" style="margin-bottom:0">Or Drag &amp; Drop / Tap to Place on Grid</div>
+          <div class="sub-caption">
+            ${d.selectedBuilderChip
+              ? `Selected: <strong>${esc(d.selectedBuilderChip === '__LUNCH__' ? 'LUNCH' : d.selectedBuilderChip)}</strong> — tap any cell to place (tap again to clear).`
+              : 'Tap a subject chip above (or drag it) and drop onto any time slot below.'}
+          </div>
+          ${builderTableHtml}
+          ${d.builderSlots.filter((x) => x.type !== 'break').length ? `
+            <button class="sketch-btn sketch-btn-dark btn-block" id="obSaveGridBtn" type="button">
+              Save Grid (${d.builderSlots.filter((x) => x.type !== 'break').length} Classes) &amp; Continue →
+            </button>
+          ` : ''}
+
+          ${(state.routine || []).length ? `
+            <button class="sketch-btn btn-block" id="obContinueExistingBtn" type="button">
+              Continue with ${state.routine.filter((x) => !(x.type === 'break' || isBreakSub(x))).length} Loaded Classes →
+            </button>
+          ` : ''}
+
+          <div class="divider-dash"></div>
           <div class="form-row">
             <button class="sketch-btn sketch-btn-sm" id="obScanQrBtn" type="button">${SVG.qr} Scan Friend QR</button>
             <button class="sketch-btn sketch-btn-sm" id="obManualBtn" type="button">+ Add Manually</button>
@@ -1777,6 +1953,159 @@
       };
       const contBtn = document.getElementById('obContinueExistingBtn');
       if (contBtn) contBtn.onclick = () => { state.onboardingStep = 3; renderOnboarding(); };
+
+      // Timings inputs
+      const syncTiming = (id, key) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.onchange = () => {
+          d[key] = el.value;
+          renderOnboarding();
+        };
+      };
+      syncTiming('obColStart', 'collegeStart');
+      syncTiming('obColEnd', 'collegeEnd');
+      syncTiming('obLunchStart', 'lunchStart');
+      syncTiming('obLunchEnd', 'lunchEnd');
+      const durEl = document.getElementById('obSlotDur');
+      if (durEl) {
+        durEl.onchange = () => {
+          d.slotDurationMins = Number(durEl.value) || 60;
+          renderOnboarding();
+        };
+      }
+
+      // Subject shortlist add/remove/select
+      const addShortlistItem = () => {
+        const nameEl = document.getElementById('obShortName');
+        const kindEl = document.getElementById('obShortKind');
+        const impEl = document.getElementById('obShortImp');
+        const raw = (nameEl && nameEl.value || '').trim();
+        if (!raw) { toast('Enter a subject or lab name'); return; }
+        const kind = (kindEl && kindEl.value) === 'lab' ? 'lab' : 'theory';
+        const optional = (impEl && impEl.value) === 'optional';
+        const exists = d.shortlist.some((x) => x.name.toLowerCase() === raw.toLowerCase());
+        if (exists) { toast('Subject already shortlisted'); return; }
+        d.shortlist.push({ name: raw, type: kind, optional });
+        d.selectedBuilderChip = raw;
+        renderOnboarding();
+        const nextInput = document.getElementById('obShortName');
+        if (nextInput) nextInput.focus();
+      };
+      const addBtn = document.getElementById('obShortAddBtn');
+      if (addBtn) addBtn.onclick = addShortlistItem;
+      const nameInput = document.getElementById('obShortName');
+      if (nameInput) {
+        nameInput.onkeydown = (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); addShortlistItem(); }
+        };
+      }
+
+      mainView.querySelectorAll('[data-del-short]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.getAttribute('data-del-short'));
+          const removed = d.shortlist[idx];
+          d.shortlist.splice(idx, 1);
+          if (removed && d.selectedBuilderChip === removed.name) {
+            d.selectedBuilderChip = d.shortlist[0] ? d.shortlist[0].name : '';
+          }
+          renderOnboarding();
+        };
+      });
+
+      const placeChipInCell = (chipName, day, start, end) => {
+        const existingIdx = d.builderSlots.findIndex((x) => x.day === day && x.start === start && x.end === end);
+        if (!chipName) {
+          if (existingIdx >= 0) {
+            d.builderSlots.splice(existingIdx, 1);
+            renderOnboarding();
+          }
+          return;
+        }
+        if (chipName === '__LUNCH__') {
+          if (existingIdx >= 0 && d.builderSlots[existingIdx].type === 'break') {
+            d.builderSlots.splice(existingIdx, 1);
+          } else {
+            const brk = { slotId: `bld_${day}_${start.replace(':', '')}_lunch`, day, start, end, subjectId: 'LUNCH', subjectName: 'Lunch Break', room: '', faculty: '', type: 'break' };
+            if (existingIdx >= 0) d.builderSlots[existingIdx] = brk;
+            else d.builderSlots.push(brk);
+          }
+          renderOnboarding();
+          return;
+        }
+        const entry = d.shortlist.find((x) => x.name === chipName);
+        if (!entry) return;
+        if (existingIdx >= 0 && d.builderSlots[existingIdx].subjectId === entry.name) {
+          d.builderSlots.splice(existingIdx, 1);
+          renderOnboarding();
+          return;
+        }
+        const newSlot = {
+          slotId: `bld_${day}_${start.replace(':', '')}_${entry.name.replace(/[^a-z0-9]/gi, '').slice(0, 8)}`,
+          day,
+          start,
+          end,
+          subjectId: entry.name,
+          subjectName: entry.name,
+          room: '',
+          faculty: '',
+          type: entry.optional ? 'optional' : entry.type
+        };
+        if (entry.optional) newSlot._origType = entry.type;
+        if (existingIdx >= 0) d.builderSlots[existingIdx] = newSlot;
+        else d.builderSlots.push(newSlot);
+        renderOnboarding();
+      };
+
+      mainView.querySelectorAll('[data-chip-name]').forEach((chipEl) => {
+        const cname = chipEl.getAttribute('data-chip-name');
+        chipEl.onclick = () => {
+          d.selectedBuilderChip = d.selectedBuilderChip === cname ? '' : cname;
+          renderOnboarding();
+        };
+        chipEl.ondragstart = (e) => {
+          d.selectedBuilderChip = cname;
+          if (e.dataTransfer) {
+            e.dataTransfer.setData('text/plain', cname);
+            e.dataTransfer.effectAllowed = 'copy';
+          }
+        };
+      });
+
+      mainView.querySelectorAll('.ob-b-cell').forEach((cell) => {
+        const day = cell.getAttribute('data-b-day');
+        const start = cell.getAttribute('data-b-start');
+        const end = cell.getAttribute('data-b-end');
+        cell.onclick = () => placeChipInCell(d.selectedBuilderChip, day, start, end);
+        cell.ondragover = (e) => {
+          e.preventDefault();
+          cell.classList.add('is-drop-over');
+        };
+        cell.ondragleave = () => cell.classList.remove('is-drop-over');
+        cell.ondrop = (e) => {
+          e.preventDefault();
+          cell.classList.remove('is-drop-over');
+          const cname = (e.dataTransfer && e.dataTransfer.getData('text/plain')) || d.selectedBuilderChip;
+          if (cname) placeChipInCell(cname, day, start, end);
+        };
+      });
+
+      const saveGridBtn = document.getElementById('obSaveGridBtn');
+      if (saveGridBtn) {
+        saveGridBtn.onclick = async () => {
+          let built = d.builderSlots.slice();
+          if (S && typeof S.applyGuideToSlots === 'function') {
+            built = S.applyGuideToSlots(built, {
+              preserveBreaks: true,
+              lunchStart: d.lunchStart,
+              lunchEnd: d.lunchEnd
+            });
+          }
+          state.onboardingSubjectPhase = 'confirm';
+          await finishOnboardingWithSlots(built);
+        };
+      }
 
       document.getElementById('obUploadZone').onclick = () => {
         hiddenOcrInput.value = '';
@@ -1811,33 +2140,51 @@
         scanBtn.onclick = async () => {
           const statusEl = document.getElementById('obScanStatus');
           statusEl.style.display = 'block';
-          statusEl.textContent = 'Reading your timetable photo…';
+          statusEl.textContent = 'Reading your timetable photo offline…';
           scanBtn.disabled = true;
           try {
+            const guideOpts = {
+              preserveBreaks: true,
+              shortlist: d.shortlist,
+              collegeStart: d.collegeStart,
+              collegeEnd: d.collegeEnd,
+              lunchStart: d.lunchStart,
+              lunchEnd: d.lunchEnd
+            };
             const res = await S.scanTimetablePhoto(d.rawPhotoFile || d.photoBlob, (msg) => {
               statusEl.textContent = msg;
-            });
+            }, guideOpts);
             let detected = (res && Array.isArray(res.parsedSlots) ? res.parsedSlots : [])
-              .filter((w) => w && String(w.subjectId || '').trim() && !(w.type === 'break' || isBreakSub(w)))
-              .map((w) => Object.assign({}, w, {
-                subjectId: canonId(w.subjectId),
-                subjectName: canonId(w.subjectId)
-              }));
+              .filter((w) => w && String(w.subjectId || '').trim())
+              .map((w) => {
+                if (w.type === 'break' || isBreakSub(w)) {
+                  return Object.assign({}, w, { subjectId: 'LUNCH', subjectName: 'Lunch Break', type: 'break' });
+                }
+                return Object.assign({}, w, {
+                  subjectId: canonId(w.subjectId),
+                  subjectName: canonId(w.subjectId)
+                });
+              });
             try {
               if (S && typeof S.canonicalizeSlots === 'function' && detected.length) {
-                detected = S.canonicalizeSlots(detected) || detected;
+                detected = S.canonicalizeSlots(detected, { preserveBreaks: true }) || detected;
+              }
+              if (S && typeof S.applyGuideToSlots === 'function' && detected.length) {
+                detected = S.applyGuideToSlots(detected, guideOpts);
               }
             } catch (_) {}
-            if (detected.length > 0) {
+            const classCount = detected.filter((w) => w.type !== 'break' && !isBreakSub(w)).length;
+            const hasLunch = detected.some((w) => w.type === 'break' || isBreakSub(w));
+            if (classCount > 0) {
               state.onboardingSubjectPhase = 'confirm';
               await finishOnboardingWithSlots(detected);
-              toast(`OCR found ${detected.length} classes — confirm your subjects ✓`);
+              toast(`OCR found ${classCount} classes${hasLunch ? ' + Lunch Break' : ''} — confirm your subjects ✓`);
             } else {
-              toast('No slots auto-detected — add or edit manually');
+              toast('No slots auto-detected — place on grid or add manually');
               openOcrEditorModal([], true, { rawText: res && res.rawText, method: res && res.method });
             }
           } catch (err) {
-            toast('Offline OCR busy — add/confirm slots manually');
+            toast('Offline OCR busy — place on grid or add manually');
             openOcrEditorModal([], true);
           } finally {
             scanBtn.disabled = false;
@@ -2197,7 +2544,7 @@
     const isHoliday = (state.settings.holidays || []).includes(state.todayISO);
 
     const todaySlots = E.getSlotsForDate(state.routine, state.todayISO, state.settings)
-      .filter((s) => !state.settings.hideOptional || s.type !== 'optional');
+      .filter((s) => !(s.type === 'break' || isBreakSub(s)) && (!state.settings.hideOptional || s.type !== 'optional'));
 
     const subStatsMap = {};
     for (const sub of summary.subjects) subStatsMap[sub.subjectId] = sub;
@@ -2854,6 +3201,9 @@
     };
 
     const cellInnerHtml = (sl) => {
+      if (sl.type === 'break' || isBreakSub(sl)) {
+        return `<div class="tt-cell-sub">LUNCH</div><div class="tt-cell-room">Break</div>`;
+      }
       const tag = sl._rescheduled ? '⇄ Moved' : sl.type === 'lab' ? 'Lab' : sl.type === 'optional' ? 'Opt' : '';
       return `
         <div class="tt-cell-sub">${esc(sl.subjectId)}</div>
@@ -2868,7 +3218,7 @@
       const ex = examMap.get(iso);
       const hol = holidays.has(iso);
       const sub = ex ? `EXAM` : hol ? `HOL` : `${dt.getDate()}/${dt.getMonth() + 1}`;
-      return `${day}<br><span style="font-size:9.5px;opacity:.82;font-family:var(--font-ui)">${sub}</span>`;
+      return `${day}<br><span style="font-size:10.5px;opacity:.82;font-family:var(--font-ui)">${sub}</span>`;
     };
 
     const renderDropCell = (day, iv) => {
@@ -2879,6 +3229,9 @@
     };
 
     const renderFilledCell = (sl, spanAttr, iv) => {
+      if (sl.type === 'break' || isBreakSub(sl)) {
+        return `<td class="tt-cell tt-cell-break" draggable="false" ${spanAttr} data-edit-slot="${esc(sl.slotId)}">${cellInnerHtml(sl)}</td>`;
+      }
       const iso = weekDates[sl.day];
       const cls = [
         sl.type === 'lab' ? 'tt-cell-lab' : sl.type === 'optional' ? 'tt-cell-opt' : '',
@@ -3514,23 +3867,24 @@
           ` : `
             <div class="timeline">
               ${daySlots.map((sl) => {
-                const isLab = sl.type === 'lab';
-                const isOpt = sl.type === 'optional';
+                const isBreak = sl.type === 'break' || isBreakSub(sl);
+                const isLab = !isBreak && sl.type === 'lab';
+                const isOpt = !isBreak && sl.type === 'optional';
                 return `
-                  <div class="tl-item ${isLab ? 'is-lab' : ''}" data-edit-slot="${esc(sl.slotId)}">
+                  <div class="tl-item ${isBreak ? 'is-break' : isLab ? 'is-lab' : ''}" data-edit-slot="${esc(sl.slotId)}">
                     <span class="tl-dot"></span>
                     <div class="tl-time">
                       <div>${sl.start} – ${sl.end}</div>
-                      <div class="sub-caption" style="font-size:10px">${esc(sl.room || '')}</div>
+                      <div class="sub-caption" style="font-size:11px">${esc(isBreak ? 'Not counted' : (sl.room || ''))}</div>
                     </div>
                     <div class="tl-mid">
-                      ${isLab ? SVG.flask : SVG.book}
+                      ${isBreak ? '' : (isLab ? SVG.flask : SVG.book)}
                       <div style="min-width:0">
-                        <div style="font-weight:700;font-size:15px">${esc(sl.subjectId)}</div>
-                        <div class="sub-caption" style="font-size:11px">(${E.isBreakSubject(sl.subjectId || sl.subjectName) ? 'Break' : isLab ? 'Lab' : isOpt ? 'Optional' : 'Theory'})</div>
+                        <div style="font-weight:700;font-size:16px">${esc(isBreak ? (sl.subjectName || 'Lunch Break') : sl.subjectId)}</div>
+                        <div class="sub-caption" style="font-size:12px">(${isBreak ? 'Break' : isLab ? 'Lab' : isOpt ? 'Optional' : 'Theory'})</div>
                       </div>
                     </div>
-                    <span class="room-pill">${esc(sl.room || (isLab ? 'Lab' : 'Room'))}</span>
+                    <span class="room-pill">${esc(isBreak ? 'Break' : (sl.room || (isLab ? 'Lab' : 'Room')))}</span>
                   </div>
                 `;
               }).join('')}
@@ -6542,7 +6896,13 @@
       state.academics = [];
       state.files = [];
       state.onboardingStep = 1;
-      state.onboardingDraft = { studentName: '', className: '', division: '', college: 'ADYPU', targetPct: 75, photoPreviewUrl: null, rawPhotoFile: null, photoBlob: null };
+      state.onboardingDraft = {
+        studentName: '', className: '', division: '', college: '', targetPct: 75,
+        labWeightMode: 'hourly', semesterStart: '', semesterEnd: '', customExams: [],
+        collegeStart: '09:00', collegeEnd: '16:30', slotDurationMins: 60, lunchStart: '12:30', lunchEnd: '13:30',
+        shortlist: [], builderSlots: [], selectedBuilderChip: '',
+        photoPreviewUrl: null, rawPhotoFile: null, photoBlob: null, ocrSlots: null
+      };
       await loadAllData();
       closeModal();
       render();
