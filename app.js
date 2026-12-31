@@ -7730,29 +7730,30 @@
 
     const waSetupBtn = document.getElementById('ntcWaSetupBtn');
     if (waSetupBtn) waSetupBtn.onclick = () => {
-      const shareBase = `${location.origin}/?incoming-notice=1&source=whatsapp&text=`;
+      const shareBase = `${location.origin}/?incoming-notice=1&auto=1&source=whatsapp&text=`;
       openModal(`
         <div class="modal-header">
           <h3 class="modal-title" id="modalTitle">WhatsApp Direct Share Setup</h3>
           <button class="icon-circle-btn" id="mClose" type="button" aria-label="Close">✕</button>
         </div>
         <div class="sketch-card sketch-card-tight" style="display:flex;flex-direction:column;gap:6px">
-          <div style="font-weight:800;font-size:13.5px">Android (Direct Share Sheet)</div>
+          <div style="font-weight:800;font-size:13.5px">iPhone (WhatsApp Share Sheet — PDFs &amp; Text)</div>
           <div class="sub-caption" style="font-size:12px;line-height:1.45">
-            1. Open this live HTTPS link in <b>Chrome</b> → tap <b>Install App</b>.<br/>
-            2. In <b>WhatsApp</b>, long-press any notice, PDF, or timetable photo → tap <b>Share</b> → pick <b>bnkbud</b>.<br/>
-            3. bnkbud opens directly on Notices with auto-schedule ready.
-          </div>
-        </div>
-        <div class="sketch-card sketch-card-tight" style="display:flex;flex-direction:column;gap:6px">
-          <div style="font-weight:800;font-size:13.5px">iPhone (iOS Share Sheet via Shortcuts)</div>
-          <div class="sub-caption" style="font-size:12px;line-height:1.45">
-            Apple blocks PWAs from the native iOS Share Sheet directly, so a 20-sec Apple Shortcut adds <b>Send to bnkbud</b> right inside WhatsApp Share:<br/>
-            1. Open <b>Shortcuts</b> app → tap <b>+</b> → enable <b>Show in Share Sheet</b> (Text &amp; PDFs).<br/>
-            2. Add action <b>URL Encode</b> (input: Shortcut Input).<br/>
-            3. Add action <b>Open URLs</b> and paste your link below + the <i>URL Encoded Text</i> variable.
+            iOS blocks PWAs from the top app row, so a 30-sec Apple Shortcut puts <b>Send to bnkbud</b> right inside WhatsApp's Share Sheet (under Copy / Print):<br/>
+            1. Open <b>Shortcuts</b> → tap <b>+</b> → rename to <b>Send to bnkbud</b>.<br/>
+            2. Tap <b>(i)</b> at bottom → enable <b>Show in Share Sheet</b> → select <b>PDFs, Text, Images</b>.<br/>
+            3. Add action <b>Get Text from Input</b> (input: <i>Shortcut Input</i>) — reads PDFs &amp; text automatically.<br/>
+            4. Add action <b>URL Encode</b> (input: <i>Text</i>).<br/>
+            5. Add action <b>Open URLs</b> → paste the URL below + tap <i>URL Encoded Text</i> right after <code>text=</code>.
           </div>
           <button class="sketch-btn sketch-btn-dark btn-block" id="copyWaShareUrlBtn" type="button">Copy iPhone Shortcut URL</button>
+        </div>
+        <div class="sketch-card sketch-card-tight" style="display:flex;flex-direction:column;gap:6px">
+          <div style="font-weight:800;font-size:13.5px">Android (Top App Row Directly)</div>
+          <div class="sub-caption" style="font-size:12px;line-height:1.45">
+            1. Open this live HTTPS link in <b>Chrome</b> → tap <b>Install App</b>.<br/>
+            2. In <b>WhatsApp</b>, tap <b>Share</b> on any message, PDF, or photo → pick <b>bnkbud</b> directly.
+          </div>
         </div>
       `);
       document.getElementById('mClose').onclick = closeModal;
@@ -7861,6 +7862,22 @@
           history.replaceState(null, '', cleanUrl);
         } catch (_) {}
         if (sharedText || fileName) {
+          const autoApply = qs.get('auto') === '1';
+          if (autoApply && sharedText && typeof S.parseCollegeNotice === 'function') {
+            try {
+              const knownSubjects = Array.from(new Set((state.routine || []).map((r) => r.subjectId).filter(Boolean)));
+              const parsed = S.parseCollegeNotice(sharedText, { todayISO: state.todayISO, knownSubjects, source, fileName });
+              const out = await applyParsedNotice(parsed, true);
+              openNoticesPage({ text: '', fileName: '', source: 'paste' });
+              if (out && out.pendingTimetableSlots) {
+                openOcrReviewModal(out.pendingTimetableSlots, 'Notice Timetable Update');
+                toast('Timetable parsed — review & save ✓');
+              } else {
+                toast('WhatsApp notice auto-sorted & scheduled ✓');
+              }
+              return;
+            } catch (_) {}
+          }
           openNoticesModal({ text: sharedText, fileName, source });
           toast('WhatsApp notice received — review & apply ✓');
         }
