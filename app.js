@@ -157,7 +157,7 @@
   }
 
   /* ================= v3.1.0 helpers (defensive vs engine/scanner contract) ================= */
-  const APP_VERSION = '3.1.0';
+  const APP_VERSION = '3.8.0';
   let deferredInstallPrompt = null;
   let modalHistoryPushed = false;
   let suppressPopClose = false;
@@ -674,9 +674,23 @@
     const av = document.getElementById('topbarAvatar');
     const divEl = document.getElementById('topbarDivLabel');
     const pBtn = document.getElementById('globalProfileBtn');
+    const nBtn = document.getElementById('globalNoticesBtn');
+    const nBadge = document.getElementById('topbarNoticeBadge');
     const hBtn = document.getElementById('topbarHomeBtn');
     if (av) av.textContent = getInitials(state.settings.studentName);
     if (divEl) divEl.textContent = `${state.settings.className || ''}${state.settings.division ? ' • ' + state.settings.division : ''}`.trim();
+    if (nBtn) {
+      const upCnt = (Array.isArray(state.settings.notices) ? state.settings.notices : []).filter((n) => (n.dateISO || '') >= state.todayISO).length;
+      if (nBadge) {
+        nBadge.textContent = String(upCnt);
+        nBadge.classList.toggle('hidden', upCnt === 0);
+      }
+      nBtn.classList.toggle('active', state.tab === 'notices');
+      nBtn.onclick = () => {
+        openNoticesPage();
+        if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    }
     if (pBtn) {
       pBtn.setAttribute('aria-label', 'Profile');
       pBtn.classList.toggle('active', state.tab === 'profile');
@@ -7721,7 +7735,20 @@
         state.noticeDraft.source = 'whatsapp';
         ta.value = state.noticeDraft.text;
         refreshPreview();
-        toast('WhatsApp text pasted & parsed ✓');
+        const parsedClip = parseNow(state.noticeDraft.text);
+        if (parsedClip) {
+          const out = await applyParsedNotice(parsedClip, true);
+          state.noticeDraft = { text: '', source: 'paste', fileName: '' };
+          if (out && out.pendingTimetableSlots) {
+            openOcrReviewModal(out.pendingTimetableSlots, 'Notice Timetable Update');
+            toast('Timetable parsed — review & save ✓');
+          } else {
+            toast('WhatsApp notice pasted & auto-sorted ✓');
+            renderNotices();
+          }
+        } else {
+          toast('WhatsApp text pasted ✓');
+        }
       } catch (_) {
         toast('Allow clipboard access or paste directly in the box');
         ta.focus();
@@ -7778,6 +7805,19 @@
       try {
         const extracted = await S.extractNoticeTextFromFile(f, (msg) => toast(msg));
         state.noticeDraft.text = extracted;
+        const parsedFile = parseNow(extracted);
+        if (parsedFile) {
+          const out = await applyParsedNotice(parsedFile, true);
+          state.noticeDraft = { text: '', source: 'paste', fileName: '' };
+          if (out && out.pendingTimetableSlots) {
+            openOcrReviewModal(out.pendingTimetableSlots, 'Notice Timetable Update');
+            toast('Timetable extracted — review & save ✓');
+            return;
+          }
+          renderNotices();
+          toast('Notice PDF/photo auto-sorted & scheduled ✓');
+          return;
+        }
         renderNotices();
         toast('Notice text extracted ✓');
       } catch (err) {
@@ -7885,32 +7925,51 @@
     } catch (_) {}
   }
 
+  function initFileLaunchQueue() {
+    if (!('launchQueue' in window) || !window.launchQueue || typeof window.launchQueue.setConsumer !== 'function') return;
+    window.launchQueue.setConsumer(async (launchParams) => {
+      if (!launchParams || !Array.isArray(launchParams.files) || !launchParams.files.length) return;
+      try {
+        const handle = launchParams.files[0];
+        const file = await handle.getFile();
+        if (!file) return;
+        toast('Reading opened notice…');
+        const extracted = await S.extractNoticeTextFromFile(file, (msg) => toast(msg));
+        const knownSubjects = Array.from(new Set((state.routine || []).map((r) => r.subjectId).filter(Boolean)));
+        const parsed = S.parseCollegeNotice(extracted, {
+          todayISO: state.todayISO,
+          knownSubjects,
+          source: file.type === 'application/pdf' ? 'pdf' : 'photo',
+          fileName: file.name || 'notice'
+        });
+        if (parsed) {
+          const out = await applyParsedNotice(parsed, true);
+          openNoticesPage({ text: '', fileName: '', source: 'paste' });
+          if (out && out.pendingTimetableSlots) {
+            openOcrReviewModal(out.pendingTimetableSlots, 'Notice Timetable Update');
+            toast('Timetable parsed — review & save ✓');
+          } else {
+            toast('Notice file auto-sorted & scheduled ✓');
+          }
+        } else {
+          openNoticesPage({ text: extracted, fileName: file.name || 'notice', source: 'pdf' });
+        }
+      } catch (_) {
+        toast('Could not read opened file');
+      }
+    });
+  }
+
   async function boot() {
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
-      let swReloadAsked = false;
-      navigator.serviceWorker.addEventListener('controllerchange', async () => {
-        if (!hadController || swReloadAsked) return;
-        swReloadAsked = true;
-        if (confirm('New version available — reload now? (Data stays safe)')) {
-          if (confirm('Download a quick Backup JSON before reloading?')) {
-            try {
-              const json = await E.exportBackupJSON();
-              const blob = new Blob([json], { type: 'application/json' });
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(blob);
-              a.download = `bnkbud-pre-update-${E.formatDateISO(new Date())}.json`;
-              a.click();
-              await E.setSetting('lastBackupAt', new Date().toISOString());
-              await new Promise((r) => setTimeout(r, 400));
-            } catch (_) {}
-          }
-          location.reload();
-        } else {
-          toast('Update will apply on next launch');
-        }
+      let swUpdatedNotified = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || swUpdatedNotified) return;
+        swUpdatedNotified = true;
+        toast(`New version available — bnkbud v${APP_VERSION} ready ✓`, 3200);
       });
-      navigator.serviceWorker.register('./sw.js?v=3.7.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then((reg) => {
         if (reg && reg.update) reg.update();
       }).catch(() => {});
     }
@@ -7928,13 +7987,14 @@
       return;
     }
     const hash = rawHash.replace('#', '');
-    if (['today', 'routine', 'bunk', 'syllabus', 'exams', 'profile'].includes(hash)) {
+    if (['today', 'routine', 'bunk', 'syllabus', 'exams', 'profile', 'notices'].includes(hash)) {
       state.tab = hash;
     }
     render();
     if (window.BnkMotion && typeof window.BnkMotion.initEdgeSwipeBack === 'function') {
       window.BnkMotion.initEdgeSwipeBack(document.querySelector('.app-shell') || document.body, () => goBack());
     }
+    initFileLaunchQueue();
     await checkIncomingSharedNotice();
   }
 

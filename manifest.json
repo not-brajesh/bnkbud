@@ -1,5 +1,5 @@
 {
-  "name": "bnkbud \u2014 Student Timetable, Attendance & Exam Companion",
+  "name": "bnkbud — Student Timetable, Attendance & Exam Companion",
   "short_name": "bnkbud",
   "description": "Hand-drawn monochrome offline-first student timetable, 75% attendance bunk calculator, 5-unit syllabus vault, and exam companion.",
   "id": "./index.html",
@@ -8,6 +8,10 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait",
   "background_color": "#F7F6F1",
   "theme_color": "#F7F6F1",
@@ -16,6 +20,12 @@
     "productivity",
     "utilities"
   ],
+  "launch_handler": {
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
+  },
   "icons": [
     {
       "src": "./icons/icon-192.png",
@@ -93,9 +103,17 @@
       ]
     }
   ],
-  "display_override": [
-    "standalone",
-    "minimal-ui"
+  "file_handlers": [
+    {
+      "action": "./?incoming-notice=1&auto=1#notices",
+      "accept": {
+        "application/pdf": [".pdf"],
+        "text/plain": [".txt"],
+        "image/png": [".png"],
+        "image/jpeg": [".jpg", ".jpeg"],
+        "image/webp": [".webp"]
+      }
+    }
   ],
   "share_target": {
     "action": "/share-target",

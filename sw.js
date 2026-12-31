@@ -5,8 +5,8 @@
  *   versioned (?v=) assets cache-first, other same-origin
  *   stale-while-revalidate, cross-origin cache-first. Non-GET untouched.
  * skipWaiting is kept; the app toasts on controllerchange for updates. */
-const CACHE_NAME = 'bnkbud-v3.7.5';
-const VERSION = '3.7.5';
+const CACHE_NAME = 'bnkbud-v3.8.0';
+const VERSION = '3.8.0';
 const SHARE_INBOX_CACHE = 'bnkbud-share-inbox';
 
 const CORE_ASSETS = [
@@ -109,7 +109,7 @@ self.addEventListener('fetch', (event) => {
           await box.delete('./__bnk_shared_file__').catch(() => {});
         }
       } catch (_) {}
-      return Response.redirect('./?incoming-notice=1#notices', 303);
+      return Response.redirect('./?incoming-notice=1&auto=1#notices', 303);
     })());
     return;
   }

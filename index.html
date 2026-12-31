@@ -6,11 +6,11 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <title>bnkbud — Your College Routine, Attendance, Syllabus & Exams — Offline</title>
   <meta name="description" content="Hand-drawn monochrome offline-first student timetable, 75% attendance bunk calculator, 5-unit syllabus vault, and exam companion." />
-  <meta name="theme-color" content="#F7F6F1" media="(prefers-color-scheme: light)" id="metaThemeColor" />
-  <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#F7F6F1" id="metaThemeColor" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="bnkbud" />
+  <meta name="format-detection" content="telephone=no" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
@@ -18,20 +18,26 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Patrick+Hand&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=3.7.5" />
+  <link rel="stylesheet" href="./style.css?v=3.8.0" />
 </head>
 <body>
   <div class="app-shell" id="appShell">
-    <!-- Persistent Top Bar with Proper Profile Button -->
+    <!-- Persistent Top Bar with Quick Notices + Profile Button -->
     <header class="app-topbar" id="appTopbar" aria-label="App header">
       <button class="topbar-brand" id="topbarHomeBtn" type="button">
         <span class="topbar-logo">bnkbud</span>
         <span class="topbar-div" id="topbarDivLabel"></span>
       </button>
-      <button class="topbar-profile-btn" id="globalProfileBtn" type="button" aria-label="Open Profile">
-        <span class="topbar-avatar" id="topbarAvatar">?</span>
-        <span class="topbar-profile-label">Profile</span>
-      </button>
+      <div class="topbar-right-group">
+        <button class="topbar-notice-btn" id="globalNoticesBtn" type="button" aria-label="Notices & Quick Share" title="Notices & Quick Share">
+          <span class="notice-n-glyph">N</span>
+          <span class="notice-n-badge num hidden" id="topbarNoticeBadge">0</span>
+        </button>
+        <button class="topbar-profile-btn" id="globalProfileBtn" type="button" aria-label="Open Profile">
+          <span class="topbar-avatar" id="topbarAvatar">?</span>
+          <span class="topbar-profile-label">Profile</span>
+        </button>
+      </div>
     </header>
     <!-- Dynamic Main View (5 Tabs + Profile Screen or Onboarding) -->
     <main class="main-view" id="mainView"></main>
@@ -97,12 +103,12 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Core Zero-Build Scripts -->
-  <script src="./libs/qrcode.min.js?v=3.7.5"></script>
-  <script src="./libs/jsqr.min.js?v=3.7.5"></script>
-  <script src="./engine.js?v=3.7.5"></script>
-  <script src="./scanner.js?v=3.7.5"></script>
-  <script src="./interactions.js?v=3.7.5"></script>
-  <script src="./app.js?v=3.7.5"></script>
+  <script src="./libs/qrcode.min.js?v=3.8.0"></script>
+  <script src="./libs/jsqr.min.js?v=3.8.0"></script>
+  <script src="./engine.js?v=3.8.0"></script>
+  <script src="./scanner.js?v=3.8.0"></script>
+  <script src="./interactions.js?v=3.8.0"></script>
+  <script src="./app.js?v=3.8.0"></script>
   <noscript><div style="padding:24px;font-family:sans-serif;text-align:center">Enable JavaScript to run bnkbud.</div></noscript>
 </body>
 </html>
