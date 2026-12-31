@@ -5,8 +5,8 @@
  *   versioned (?v=) assets cache-first, other same-origin
  *   stale-while-revalidate, cross-origin cache-first. Non-GET untouched.
  * skipWaiting is kept; the app toasts on controllerchange for updates. */
-const CACHE_NAME = 'bnkbud-v3.7.3';
-const VERSION = '3.7.3';
+const CACHE_NAME = 'bnkbud-v3.7.4';
+const VERSION = '3.7.4';
 const SHARE_INBOX_CACHE = 'bnkbud-share-inbox';
 
 const CORE_ASSETS = [
@@ -75,7 +75,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   // WhatsApp / OS Direct Share Target POST handler (text, PDF, or photo notice)
-  if (request.method === 'POST' && url.origin === self.location.origin && url.searchParams.get('share-target') === '1') {
+  if (request.method === 'POST' && url.origin === self.location.origin && (url.pathname.endsWith('/share-target') || url.searchParams.get('share-target') === '1')) {
     event.respondWith((async () => {
       try {
         const fd = await request.formData();
@@ -109,7 +109,7 @@ self.addEventListener('fetch', (event) => {
           await box.delete('./__bnk_shared_file__').catch(() => {});
         }
       } catch (_) {}
-      return Response.redirect('./?incoming-notice=1#today', 303);
+      return Response.redirect('./?incoming-notice=1#notices', 303);
     })());
     return;
   }

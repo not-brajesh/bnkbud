@@ -7629,10 +7629,12 @@
       <div class="sketch-card sketch-card-tight" style="display:flex;flex-direction:column;gap:8px">
         <textarea class="input" id="ntcTextInput" rows="3" placeholder="Paste notice here (e.g. 'Tomorrow college closed due to rain' or 'DBMS class cancelled today' or 'Mid Term exams 15-18 Feb')…" style="height:auto;padding:8px 10px;resize:vertical">${esc(state.noticeDraft.text || '')}</textarea>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <button class="sketch-btn sketch-btn-sm" id="ntcPasteBtn" type="button">Paste from WhatsApp</button>
           <label class="sketch-btn sketch-btn-sm" style="cursor:pointer;margin:0">
             Upload PDF / Photo
             <input type="file" id="ntcFileInput" accept="application/pdf,image/*,text/plain,.pdf,.png,.jpg,.jpeg,.webp,.txt" style="display:none" />
           </label>
+          <button class="sketch-btn sketch-btn-sm" id="ntcWaSetupBtn" type="button">WhatsApp Share Setup</button>
           ${state.noticeDraft.fileName ? `<span class="sub-caption" style="font-size:11px">File: ${esc(state.noticeDraft.fileName)}</span>` : ''}
         </div>
         <div id="ntcPreviewBox">
@@ -7702,6 +7704,69 @@
     };
     ta.oninput = refreshPreview;
 
+    const pasteBtn = document.getElementById('ntcPasteBtn');
+    if (pasteBtn) pasteBtn.onclick = async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          toast('Tap inside the box and paste your WhatsApp message');
+          ta.focus();
+          return;
+        }
+        const clip = await navigator.clipboard.readText();
+        if (!String(clip || '').trim()) {
+          toast('Clipboard is empty — copy a WhatsApp message first');
+          return;
+        }
+        state.noticeDraft.text = clip.trim();
+        state.noticeDraft.source = 'whatsapp';
+        ta.value = state.noticeDraft.text;
+        refreshPreview();
+        toast('WhatsApp text pasted & parsed ✓');
+      } catch (_) {
+        toast('Allow clipboard access or paste directly in the box');
+        ta.focus();
+      }
+    };
+
+    const waSetupBtn = document.getElementById('ntcWaSetupBtn');
+    if (waSetupBtn) waSetupBtn.onclick = () => {
+      const shareBase = `${location.origin}/?incoming-notice=1&source=whatsapp&text=`;
+      openModal(`
+        <div class="modal-header">
+          <h3 class="modal-title" id="modalTitle">WhatsApp Direct Share Setup</h3>
+          <button class="icon-circle-btn" id="mClose" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="sketch-card sketch-card-tight" style="display:flex;flex-direction:column;gap:6px">
+          <div style="font-weight:800;font-size:13.5px">Android (Direct Share Sheet)</div>
+          <div class="sub-caption" style="font-size:12px;line-height:1.45">
+            1. Open this live HTTPS link in <b>Chrome</b> → tap <b>Install App</b>.<br/>
+            2. In <b>WhatsApp</b>, long-press any notice, PDF, or timetable photo → tap <b>Share</b> → pick <b>bnkbud</b>.<br/>
+            3. bnkbud opens directly on Notices with auto-schedule ready.
+          </div>
+        </div>
+        <div class="sketch-card sketch-card-tight" style="display:flex;flex-direction:column;gap:6px">
+          <div style="font-weight:800;font-size:13.5px">iPhone (iOS Share Sheet via Shortcuts)</div>
+          <div class="sub-caption" style="font-size:12px;line-height:1.45">
+            Apple blocks PWAs from the native iOS Share Sheet directly, so a 20-sec Apple Shortcut adds <b>Send to bnkbud</b> right inside WhatsApp Share:<br/>
+            1. Open <b>Shortcuts</b> app → tap <b>+</b> → enable <b>Show in Share Sheet</b> (Text &amp; PDFs).<br/>
+            2. Add action <b>URL Encode</b> (input: Shortcut Input).<br/>
+            3. Add action <b>Open URLs</b> and paste your link below + the <i>URL Encoded Text</i> variable.
+          </div>
+          <button class="sketch-btn sketch-btn-dark btn-block" id="copyWaShareUrlBtn" type="button">Copy iPhone Shortcut URL</button>
+        </div>
+      `);
+      document.getElementById('mClose').onclick = closeModal;
+      const copyBtn = document.getElementById('copyWaShareUrlBtn');
+      if (copyBtn) copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(shareBase);
+          toast('Shortcut URL copied ✓');
+        } catch (_) {
+          prompt('Copy this URL for your iOS Shortcut:', shareBase);
+        }
+      };
+    };
+
     const fileInp = document.getElementById('ntcFileInput');
     if (fileInp) fileInp.onchange = async (e) => {
       const f = e.target.files && e.target.files[0];
@@ -7759,7 +7824,7 @@
     try {
       const qs = new URLSearchParams(location.search || '');
       const hasInbox = qs.get('incoming-notice') === '1';
-      const qsText = [qs.get('title'), qs.get('text'), qs.get('url')].filter(Boolean).join('\n').trim();
+      const qsText = [qs.get('title'), qs.get('text'), qs.get('notice'), qs.get('whatsapp'), qs.get('url')].filter(Boolean).join('\n').trim();
       let sharedText = qsText;
       let fileName = '';
       let source = 'whatsapp';
@@ -7792,7 +7857,7 @@
 
       if (hasInbox || qsText) {
         try {
-          const cleanUrl = location.pathname + (location.hash || '#today');
+          const cleanUrl = '/' + (location.hash || '#notices');
           history.replaceState(null, '', cleanUrl);
         } catch (_) {}
         if (sharedText || fileName) {
