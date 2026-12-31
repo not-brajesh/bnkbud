@@ -683,7 +683,7 @@
       pBtn.onclick = () => {
         state.tab = 'profile';
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
       };
     }
     if (hBtn) {
@@ -691,7 +691,7 @@
       hBtn.onclick = () => {
         state.tab = 'today';
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
       };
     }
   }
@@ -734,6 +734,7 @@
         case 'notices': renderNotices(); break;
         default: renderToday();
       }
+      if (mainView) mainView.scrollTop = 0;
       if (window.BnkMotion) window.BnkMotion.enhanceView(mainView, state.tab);
     };
 
@@ -773,7 +774,7 @@
         state._navPopping = true;
         state.tab = prev;
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
         return true;
       }
     }
@@ -781,14 +782,14 @@
       state._navPopping = true;
       state.tab = 'routine';
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
       return true;
     }
     if (state.tab !== 'today') {
       state._navPopping = true;
       state.tab = 'today';
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
       return true;
     }
     return false;
@@ -7567,7 +7568,7 @@
     if (modalBackdrop && modalBackdrop.classList.contains('open')) closeModal();
     state.tab = 'notices';
     render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (mainView) mainView.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function openNoticesModal(prefill = null) {

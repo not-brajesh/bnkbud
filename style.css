@@ -2223,3 +2223,128 @@ html, body {
   gap: 10px;
   margin-bottom: 2px;
 }
+
+/* =========================================================================
+ * NATIVE APP VIEWPORT LOCK (v3.7.3) — Full-Bleed Mobile PWA + Fixed Shell
+ * ========================================================================= */
+html, body {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea, select, pre, code, [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.app-shell {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background: var(--paper);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Soft fade scrim behind floating bottom dock so scrolled cards never clash */
+.app-shell::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(38px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, var(--paper) 35%, transparent);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.app-topbar {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 25;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+  background: var(--paper);
+  border-bottom: 1px dashed var(--pencil);
+}
+
+.main-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: 14px 16px calc(106px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.main-view.is-onboarding {
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+  justify-content: flex-start;
+}
+
+.bottom-nav {
+  position: absolute !important;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  left: 12px !important;
+  right: 12px !important;
+  width: auto !important;
+  max-width: none !important;
+  transform: none !important;
+  z-index: 45;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+
+/* Desktop Browser Preview Frame (only on desktop browsers, never on installed PWA or phones) */
+@media (min-width: 601px) and (display-mode: browser) {
+  body {
+    background-color: var(--paper-muted);
+    padding: 14px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .app-shell {
+    width: 430px;
+    max-width: 430px;
+    height: min(880px, calc(100dvh - 28px));
+    border: 2.5px solid var(--ink);
+    border-radius: 34px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.16), 6px 8px 0 rgba(27, 27, 27, 0.12);
+  }
+  .app-topbar {
+    padding: 12px 16px 10px;
+  }
+  .main-view {
+    padding: 14px 16px 102px !important;
+  }
+  .bottom-nav {
+    bottom: 12px !important;
+  }
+  .modal-sheet {
+    max-width: 430px;
+    max-height: min(800px, 86dvh);
+  }
+}
