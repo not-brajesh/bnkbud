@@ -5,8 +5,8 @@
  *   versioned (?v=) assets cache-first, other same-origin
  *   stale-while-revalidate, cross-origin cache-first. Non-GET untouched.
  * skipWaiting is kept; the app toasts on controllerchange for updates. */
-const CACHE_NAME = 'bnkbud-v3.8.2';
-const VERSION = '3.8.2';
+const CACHE_NAME = 'bnkbud-v3.8.3';
+const VERSION = '3.8.3';
 const SHARE_INBOX_CACHE = 'bnkbud-share-inbox';
 
 const CORE_ASSETS = [

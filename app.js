@@ -12,6 +12,7 @@
     noticeFilter: 'all',
     noticeDraft: null,
     onboardingStep: 1, // 1 = Profile, 2 = Upload Timetable Photo
+    onboardingSubjectPhase: 'confirm', // 'confirm' | 'priority'
     onboardingDraft: {
       studentName: '',
       className: '',
@@ -161,7 +162,7 @@
   }
 
   /* ================= v3.1.0 helpers (defensive vs engine/scanner contract) ================= */
-  const APP_VERSION = '3.8.2';
+  const APP_VERSION = '3.8.3';
   let deferredInstallPrompt = null;
   let modalHistoryPushed = false;
   let suppressPopClose = false;
@@ -1816,7 +1817,25 @@
             const res = await S.scanTimetablePhoto(d.rawPhotoFile || d.photoBlob, (msg) => {
               statusEl.textContent = msg;
             });
-            openOcrEditorModal(res.parsedSlots, true, { rawText: res.rawText, method: res.method });
+            let detected = (res && Array.isArray(res.parsedSlots) ? res.parsedSlots : [])
+              .filter((w) => w && String(w.subjectId || '').trim() && !(w.type === 'break' || isBreakSub(w)))
+              .map((w) => Object.assign({}, w, {
+                subjectId: canonId(w.subjectId),
+                subjectName: canonId(w.subjectId)
+              }));
+            try {
+              if (S && typeof S.canonicalizeSlots === 'function' && detected.length) {
+                detected = S.canonicalizeSlots(detected) || detected;
+              }
+            } catch (_) {}
+            if (detected.length > 0) {
+              state.onboardingSubjectPhase = 'confirm';
+              await finishOnboardingWithSlots(detected);
+              toast(`OCR found ${detected.length} classes — confirm your subjects ✓`);
+            } else {
+              toast('No slots auto-detected — add or edit manually');
+              openOcrEditorModal([], true, { rawText: res && res.rawText, method: res && res.method });
+            }
           } catch (err) {
             toast('Offline OCR busy — add/confirm slots manually');
             openOcrEditorModal([], true);
@@ -1832,10 +1851,11 @@
       return;
     }
 
-    // ---- STEP 3: SUBJECT LIST (IMPORTANT vs OPTIONAL TOGGLES) ----
+    // ---- STEP 3: CONFIRM DETECTED SUBJECTS → IMPORTANT vs OPTIONAL ----
     if (step === 3) {
       const subMap = new Map();
       for (const s of (state.routine || [])) {
+        if (s.type === 'break' || isBreakSub(s)) continue;
         const key = s.subjectId || s.subjectName || 'Unknown';
         if (!subMap.has(key)) subMap.set(key, { subjectId: key, slots: [], isOptional: true });
         const entry = subMap.get(key);
@@ -1843,30 +1863,111 @@
         if (s.type !== 'optional') entry.isOptional = false;
       }
       const subjects = [...subMap.values()].sort((a, b) => a.subjectId.localeCompare(b.subjectId));
+      const phase = state.onboardingSubjectPhase === 'priority' ? 'priority' : 'confirm';
       const impCount = subjects.filter((x) => !x.isOptional).length;
       const optCount = subjects.length - impCount;
+
+      if (phase === 'confirm') {
+        mainView.innerHTML = `
+          ${headerHtml}
+          <div class="sketch-card dog-ear" style="display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div>
+                <h2 class="screen-title" style="font-size:24px"><span class="screen-title-underline">Confirm Subjects</span> ${SVG.sparks}</h2>
+                <div class="sub-caption" style="margin-top:3px">${subjects.length} detected from timetable (${(state.routine || []).length} classes/wk)</div>
+              </div>
+              <span class="safe-stamp" style="font-size:12px">Step 3a/4</span>
+            </div>
+            <div style="font-size:12px;opacity:.75;line-height:1.35">
+              Check which subjects are actually yours. Fix any OCR typo or uncheck anything wrong — next you'll mark <b>Important</b> vs <b>Optional</b>.
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;max-height:330px;overflow-y:auto;padding-right:2px">
+              ${subjects.map((it, idx) => `
+                <div style="display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid var(--ink);border-radius:10px;background:var(--paper-card)">
+                  <input type="checkbox" class="ob-sub-keep" data-idx="${idx}" data-orig="${esc(it.subjectId)}" checked style="width:18px;height:18px;accent-color:var(--ink);flex-shrink:0" />
+                  <div style="min-width:0;flex:1">
+                    <input class="input ob-sub-rename" data-idx="${idx}" data-orig="${esc(it.subjectId)}" value="${esc(it.subjectId)}" style="height:34px;font-size:13px;font-weight:700" aria-label="Subject name" />
+                    <div class="sub-caption" style="font-size:10.5px;margin-top:2px">${it.slots.length} class${it.slots.length === 1 ? '' : 'es'}/wk</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <button class="sketch-btn sketch-btn-dark btn-block" id="obConfirmSubsBtn" type="button">
+              Confirm Subjects → Set Important / Optional
+            </button>
+            <div class="form-row">
+              <button class="sketch-btn sketch-btn-sm" id="obEditSlotsBtn" type="button">Edit Slots</button>
+              <button class="sketch-btn sketch-btn-sm" id="obBackTo2Btn" type="button" style="border-style:dashed">← Timetable</button>
+            </div>
+          </div>
+        `;
+
+        bindTopTabs();
+        document.getElementById('obBackTo2Btn').onclick = () => {
+          state.onboardingStep = 2;
+          renderOnboarding();
+        };
+        document.getElementById('obEditSlotsBtn').onclick = () => openOcrEditorModal(state.routine, true);
+        document.getElementById('obConfirmSubsBtn').onclick = async () => {
+          const keepMap = new Map();
+          const renameMap = new Map();
+          document.querySelectorAll('.ob-sub-keep').forEach((chk) => {
+            keepMap.set(chk.dataset.orig, chk.checked);
+          });
+          document.querySelectorAll('.ob-sub-rename').forEach((inp) => {
+            const orig = inp.dataset.orig;
+            const val = canonId(inp.value.trim() || orig);
+            renameMap.set(orig, val);
+          });
+          const nextRoutine = [];
+          for (const sl of (state.routine || [])) {
+            const orig = sl.subjectId || sl.subjectName || 'Unknown';
+            if (keepMap.has(orig) && !keepMap.get(orig)) {
+              await E.deleteItem('routine', sl.slotId);
+              continue;
+            }
+            const renamed = renameMap.get(orig) || orig;
+            if (renamed !== sl.subjectId) {
+              sl.subjectId = renamed;
+              sl.subjectName = renamed;
+              await E.putItem('routine', sl);
+            }
+            nextRoutine.push(sl);
+          }
+          if (!nextRoutine.length) {
+            toast('Keep at least 1 subject');
+            return;
+          }
+          state.routine = nextRoutine;
+          await syncAcademicsFromRoutine();
+          state.onboardingSubjectPhase = 'priority';
+          renderOnboarding();
+          toast('Subjects confirmed ✓ Now mark Important vs Optional');
+        };
+        return;
+      }
 
       mainView.innerHTML = `
         ${headerHtml}
         <div class="sketch-card dog-ear" style="display:flex;flex-direction:column;gap:10px">
           <div style="display:flex;align-items:center;justify-content:space-between">
             <div>
-              <h2 class="screen-title" style="font-size:25px"><span class="screen-title-underline">Subject List</span> ${SVG.sparks}</h2>
+              <h2 class="screen-title" style="font-size:24px"><span class="screen-title-underline">Important / Optional</span> ${SVG.sparks}</h2>
               <div class="sub-caption" style="margin-top:3px">${impCount} Important • ${optCount} Optional</div>
             </div>
-            <span class="safe-stamp" style="font-size:12px">Step 3/4</span>
+            <span class="safe-stamp" style="font-size:12px">Step 3b/4</span>
           </div>
           <div style="font-size:12px;opacity:.75;line-height:1.35">
-            Mark <b>Regular</b> vs <b>Optional</b> subjects (Optional is hidden from Compare &amp; Bunk).
+            Tap any subject to switch between <b>Important</b> (counted in Attendance &amp; Compare) and <b>Optional</b> (hidden from Compare &amp; Bunk).
           </div>
-          <div style="display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;padding-right:2px">
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:330px;overflow-y:auto;padding-right:2px">
             ${subjects.map((it) => {
               const label = it.isOptional ? 'Optional' : 'Important';
               const style = it.isOptional
-                ? 'border:1.5px dashed #111;background:#fff;color:#111'
-                : 'border:1.5px solid #111;background:#111;color:#fff';
+                ? 'border:1.5px dashed var(--ink);background:var(--paper-card);color:var(--ink)'
+                : 'border:1.5px solid var(--ink);background:var(--ink);color:var(--paper)';
               return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1.5px solid #111;border-radius:10px;background:#fff">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1.5px solid var(--ink);border-radius:10px;background:var(--paper-card)">
                   <div style="min-width:0">
                     <div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.subjectId)}</div>
                     <div style="font-size:11px;opacity:.7">${it.slots.length}/wk • ${it.isOptional ? 'Not counted (Hidden in Compare)' : 'Counted in Attendance & Compare'}</div>
@@ -1879,13 +1980,13 @@
           <button class="sketch-btn sketch-btn-dark btn-block" id="obToStep4Btn" type="button" style="margin-top:2px">
             Next: Add Syllabus →
           </button>
-          <button class="sketch-btn sketch-btn-sm" id="obBackTo2Btn" type="button" style="border-style:dashed">← Back to Timetable</button>
+          <button class="sketch-btn sketch-btn-sm" id="obBackToConfirmBtn" type="button" style="border-style:dashed">← Edit Confirmed Subjects</button>
         </div>
       `;
 
       bindTopTabs();
-      document.getElementById('obBackTo2Btn').onclick = () => {
-        state.onboardingStep = 2;
+      document.getElementById('obBackToConfirmBtn').onclick = () => {
+        state.onboardingSubjectPhase = 'confirm';
         renderOnboarding();
       };
       document.getElementById('obToStep4Btn').onclick = async () => {
